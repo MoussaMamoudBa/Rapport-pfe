@@ -1,0 +1,155 @@
+\chapter*{Conclusion générale}
+\thispagestyle{fancy}
+\addcontentsline{toc}{chapter}{Conclusion générale}
+
+\noindent
+Ce projet de fin d'études, réalisé au sein du département 
+\textbf{IT} de \textbf{Kinross Gold Corporation — 
+Site de Tasiast}, avait pour objectif de concevoir et développer 
+un agent conversationnel intelligent permettant aux équipes 
+opérationnelles d'interroger les données minières en langage 
+naturel, sans aucune compétence SQL requise. Le système développé, 
+baptisé \textbf{CM-AI Agent}, constitue une preuve de concept 
+(PoC) complète et fonctionnelle, déployée on-premise sur 
+l'infrastructure du site.
+
+\subsection{Rappel des objectifs et réalisations}
+
+\noindent
+L'objectif central du projet était de réduire le délai d'accès 
+aux données opérationnelles — passant de 2 à 3 heures (processus 
+manuel via l'équipe IT) à quelques secondes — en démocratisant 
+l'accès analytique pour les opérateurs, ingénieurs, responsables 
+de maintenance et superviseurs HSE. Cet objectif a été 
+\textbf{pleinement atteint}.
+
+\noindent
+Sur le plan technique, le projet a abouti à la réalisation 
+des composants suivants. \textbf{Un pipeline NL2SQL complet} 
+en 7 étapes, orchestré par \texttt{query pipeline}, qui 
+transforme une question en langage naturel en requête SQL 
+validée et exécutée sur PostgreSQL. Ce pipeline intègre 
+l'extraction d'intention, le retrieval hybride Weaviate 
+(\texttt{alpha=0,5}), la récupération 
+dynamique du schéma DDL, la construction d'un prompt 
+structuré, la génération SQL par DeepSeek Coder V2 Lite 
+via Ollama, et un module de validation cumulatif en 
+\textbf{6 stages} avec mécanisme de correction automatique.
+
+\noindent
+\textbf{Une base de connaissance métier de 103 documents} 
+construite par ingénierie inverse des formules KPI, répartie 
+en deux fichiers JSON (\texttt{event\_measures\_rag.json}: 
+58 documents, \texttt{planning\_measures\_rag.json}: 45 documents), 
+validée mesure par mesure contre les données réelles du 
+fichier Excel pivot de Tasiast sur au moins 5 périodes 
+différentes. Cette base de connaissance constitue l'élément 
+différenciant du système: sans elle, le modèle LLM générique 
+ne pourrait pas générer des requêtes SQL conformes au schéma 
+en étoile spécifique de \texttt{TASIAST\_CUBE}.
+
+\noindent
+\textbf{Un système d'authentification sécurisé} basé sur OTP 
+(One-Time Password) stocké dans Redis avec TTL de 5 minutes, 
+JWT HS256 avec expiration de 8 heures, et une whitelist stricte 
+de 10 utilisateurs autorisés — garantissant que les données 
+opérationnelles sensibles de Kinross restent inaccessibles 
+à toute personne non habilitée.
+
+\noindent
+\textbf{Une interface utilisateur moderne} développée en 
+React 18 + Vite, proposant une Welcome Page avec 5 KPIs 
+temps réel, une interface conversationnelle avec historique 
+persistant, un affichage dual TABLE/CHART des résultats, 
+et un mode light/dark.
+
+\noindent
+\textbf{Une infrastructure entièrement on-premise} orchestrée 
+par Docker Compose, avec migration quotidienne des données 
+depuis SQL Server (\texttt{TASIAST\_CUBE} sur 
+\texttt{tas-cm-ssas-01}) vers le snapshot PostgreSQL local 
+par lots de 100\,000 lignes via Windows Task Scheduler.
+
+\section*{Résultats et performances}
+
+\noindent
+Les tests réalisés sur un ensemble de 178 questions 
+représentatives des besoins opérationnels de Tasiast ont 
+donné les résultats suivants. \textbf{77\%} des questions 
+sont correctement reconnues et aboutissent à la génération 
+d'une requête SQL. \textbf{85\%} des requêtes SQL générées 
+sont syntaxiquement valides et passent la validation 
+multi-stages. 
+La précision globale mesurée par l'administrateur est de 
+\textbf{73,7\%} sur l'ensemble des 171 requêtes validées 
+manuellement, avec 126 réponses correctes et 45 réponses 
+incorrectes. La latence médiane observée est de 
+\textbf{6,2 secondes} pour les requêtes simples ayant abouti, 
+avec 85\% des requêtes répondues en moins de 10 secondes — 
+un résultat acceptable pour un système analytique on-premise 
+sans GPU dédié.
+
+\noindent
+Ces résultats représentent une amélioration de 
+\textbf{32 points de pourcentage} par rapport aux premiers 
+tests avec Gemma 7B (60\%), fruit de l'optimisation 
+itérative du prompt engineering, de l'enrichissement 
+progressif de la KB, et de la sélection du modèle 
+DeepSeek Coder V2 Lite, spécialisé en génération de code SQL.
+
+\subsection{Contributions et apports du projet}
+
+\noindent
+Ce projet apporte plusieurs contributions significatives 
+à l'opération de Kinross-Tasiast. Sur le plan 
+\textbf{méthodologique}, j'ai développé une approche 
+d'ingénierie inverse des formules KPI — tester itérativement 
+des hypothèses SQL contre les valeurs de référence Excel, 
+jusqu'à confirmation sur plusieurs périodes — qui constitue 
+une méthodologie reproductible pour tout projet NL2SQL sur 
+données industrielles non documentées.
+
+\noindent
+Sur le plan \textbf{technique}, le système de validation 
+cumulatif en 6 stages avec fallback global pour requêtes 
+complexes représente une contribution originale adaptée 
+aux contraintes des modèles LLMs locaux (moins performants 
+que les LLMs cloud) déployés en environnement industriel 
+on-premise. La collection \texttt{QueryMetadata} dans 
+Weaviate, qui assure simultanément le caching BM25 des 
+requêtes similaires et la traçabilité complète de chaque 
+interaction, constitue également un apport architectural 
+innovant.
+
+\subsection{Limites identifiées}
+
+\noindent
+Malgré les résultats encourageants, plusieurs limitations 
+ont été clairement identifiées. Le taux de succès de 
+\textbf{78\%} sur les réponses justes, bien qu'acceptable 
+pour un PoC, reste insuffisant pour un déploiement en 
+production dans un environnement industriel critique. 
+Les requêtes complexes impliquant des jointures multiples, 
+des références contextuelles anaphoriques (« Et la semaine 
+précédente? »), ou des calculs multi-étapes présentent 
+encore un taux d'échec élevé, inhérent aux limites des 
+modèles LLMs locaux de taille modérée.
+
+\noindent
+La \textbf{couverture de la KB} reste partielle: les 103 
+documents couvrent les KPIs prioritaires identifiés lors 
+du projet, mais de nombreuses mesures opérationnelles 
+restent non documentées. La \textbf{mémoire conversationnelle} 
+est également absente — chaque question est traitée 
+indépendamment, sans que le système puisse maintenir 
+le contexte d'une conversation multi-tours. Enfin, 
+l'erreur de \textbf{restitution} (15\%) reste la plus 
+problématique : le LLM génère un SQL syntaxiquement valide 
+mais sémantiquement incorrect, par exemple en confondant 
+les notions de flotte et d'équipement.
+
+\subsection{Perspectives et travaux futurs}
+
+\noindent La perspective majeure est le passage du reporting au diagnostic intelligent. Dans une mine fonctionnant 24h/24, chaque arrêt imprévu coûte très cher. L'agent actuel répond à des questions (quoi) mais n'explique pas les causes (pourquoi). Trois fonctions sont envisagées. Premièrement, la détection proactive des anomalies par surveillance continue des KPIs critiques. Deuxièmement, l'analyse de cause racine en croisant historiques des pannes, logs de maintenance et corrélations entre équipements. Troisièmement, l'assistance à la décision opérationnelle en suggérant des actions correctives basées sur les bonnes pratiques documentées.
+
+\noindent Cette évolution du reporting vers le thinking est critique dans le secteur minier. Un agent capable de détecter qu'un équipement est en baisse, d'expliquer pourquoi (panne, usure, absence d'opérateur) et de proposer des solutions deviendrait un outil stratégique, réduisant les temps d'arrêt et améliorant la sécurité par anticipation des défaillances.

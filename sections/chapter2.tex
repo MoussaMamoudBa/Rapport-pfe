@@ -1,0 +1,353 @@
+\chapter{État de l'art et cadre conceptuel}
+\thispagestyle{fancy}
+\section{Concepts fondamentaux}
+
+\subsection{Définitions clés du domaine}
+
+\noindent
+Avant de présenter ma contribution, je clarifie les concepts fondamentaux qui structurent ce projet. Ces définitions servent de vocabulaire commun pour la suite du rapport.
+
+\noindent
+\textbf{Natural Language to SQL (NL2SQL):} La transformation d'une requête en langage naturel (exemple: « Quelle est la disponibilité des camions? ») en une instruction SQL exécutable. Ce processus combine une compréhension sémantique de la question et une traduction syntaxique correcte vers le schéma de la base cible.
+
+\noindent
+\textbf{Retrieval-Augmented Generation (RAG):} Architecture combinant une recherche dans une base de connaissances externe avec une génération par modèle de langage. Contrairement à un LLM pur qui génère à partir de ses seules connaissances internes, le RAG injecte des documents pertinents dans le prompt, réduisant ainsi les hallucinations.
+
+\noindent
+\textbf{Large Language Model (LLM):} Modèle de réseau de neurones entraîné sur d'immenses volumes de texte, capable de comprendre le contexte et de générer du texte cohérent. Dans ce projet, le LLM joue le rôle de moteur de transformation: traduire la question en SQL.
+
+\noindent
+\textbf{Embeddings et Représentation Vectorielle:} Technique convertissant un texte en vecteur numérique dense capturant son sens sémantique. Deux textes sémantiquement proches auront des vecteurs proches dans l'espace vectoriel, permettant une recherche par similarité.
+
+\noindent
+\textbf{Pipeline:} Séquence d'étapes de traitement connectées en série. Dans ce projet, le pipeline transforme successivement une question en intention, intention en contexte, contexte en SQL généré, SQL généré en SQL validé, et finalement en résultats exécutés.
+
+% \subsection{Architecture générale d'un système conversationnel analytique}
+
+% \noindent
+% Un système conversationnel analytique se décompose en trois composants majeurs qui interagissent pour transformer une question en réponse fiable.
+
+% \noindent
+% Le \textbf{composant interaction} (frontend) est le point de contact avec l'utilisateur: une interface web permettant de poser une question en langage naturel et de visualiser les réponses.
+
+% \noindent
+% Le \textbf{composant intelligence} (backend + services) est le moteur du système. Il regroupe le pipeline NL2SQL, le module RAG, le LLM et les validateurs.
+
+% \noindent
+% Le \textbf{composant données} regroupe la base opérationnelle (PostgreSQL) et la base vectorielle (Weaviate) qui indexe la base de connaissance métier.
+
+
+% \begin{figure}[H]
+% \centering
+% \begin{tikzpicture}[scale=1.2, every node/.style={font=\normalsize, align=center}]
+
+% % COUCHE 1: INTERACTION (Frontend)
+% \node[draw, rectangle, minimum width=8cm, minimum height=1.2cm, fill=blue!25, thick, rounded corners=0.1cm] 
+%   (frontend) at (4, 10) {
+%   \textbf{\Large INTERACTION} \\
+%   \textbf{Frontend React} \\
+%   {\small Interface utilisateur | Gestion sessions | Affichage résultats}
+% };
+
+% % Flèche vers le bas
+% \draw[->, very thick, black] (4, 9.6) -- (4, 8.8);
+
+% % COUCHE 2: INTELLIGENCE (Backend)
+% \node[draw, rectangle, minimum width=8cm, minimum height=1.5cm, fill=green!25, thick, rounded corners=0.1cm] 
+%   (backend) at (4, 7.5) {
+%   \textbf{\Large INTELLIGENCE} \\
+%   \textbf{Backend FastAPI + Services} \\
+%   {\small Pipeline NL2SQL | RAG Orchestration | Validation SQL | Sécurité}
+% };
+
+% % Flèche vers le bas
+% \draw[->, very thick, black] (4, 6.75) -- (4, 5.95);
+
+% % COUCHE 3: DONNÉES (Database)
+% \node[draw, rectangle, minimum width=8cm, minimum height=1.2cm, fill=cyan!25, thick, rounded corners=0.1cm] 
+%   (data) at (4, 5) {
+%   \textbf{\Large DONNÉES} \\
+%   \textbf{PostgreSQL + Weaviate} \\
+%   {\small Base opérationnelle | Base vectorielle | Embeddings}
+% };
+
+% % Annotations latérales
+% \node[font=\small, color=blue, anchor=east] at (1.5, 10) {Utilisateur};
+% \node[font=\small, color=green, anchor=east] at (1.5, 7.5) {Logique métier};
+% \node[font=\small, color=cyan, anchor=east] at (1.5, 5) {Persistance};
+
+% % Flèches bidirectionnelles sur le côté
+% \draw[<->, dashed, thick, blue] (0.5, 10) -- (0.5, 7.5);
+% \draw[<->, dashed, thick, blue] (0.5, 7.5) -- (0.5, 5);
+
+% % Annotations des flux
+% \node[font=\tiny, color=blue, anchor=west] at (0.7, 8.75) {API REST};
+% \node[font=\tiny, color=blue, anchor=west] at (0.7, 6.25) {Requêtes SQL};
+
+% \end{tikzpicture}
+
+% \caption{\textbf{Décomposition en trois couches:} Frontend, Backend FastAPI pour l'orchestration du pipeline NL2SQL et la sécurité, DONNÉES (PostgreSQL + Weaviate) pour la persistance.}
+% \label{fig:components_overview}
+% \end{figure}
+
+% \subsection{Pipeline de transformation : Question → SQL → Résultat}
+
+\noindent
+Le cœur du système est le pipeline qui convertit une question métier en résultat exécutable en six étapes successives.
+
+\noindent
+\textbf{Étape 1 - Extraction d'intention:} La question brute est analysée pour extraire l'intention sous-jacente (objet principal, dimension temporelle, type de réponse attendue).
+
+\noindent
+\textbf{Étape 2 - Recherche RAG:} Le système interroge la base vectorielle Weaviate pour récupérer les documents les plus pertinents (définitions de KPIs, exemples SQL, règles métier).
+
+\noindent
+\textbf{Étape 3 - Construction du prompt:} Les documents récupérés sont injectés avec la question et le schéma DDL dans un prompt structuré pour le LLM.
+
+\noindent
+\textbf{Étape 4 - Génération SQL:} Le LLM reçoit le prompt enrichi et génère une requête SQL.
+
+\noindent
+\textbf{Étape 5 - Validation multi-étapes:} La requête SQL passe par des vérifications syntaxique, sémantique et de sécurité avant exécution.
+
+\noindent
+\textbf{Étape 6 - Exécution et restitution:} La requête validée est exécutée en lecture seule sur PostgreSQL. Les résultats sont formatés et retournés à l'utilisateur.
+
+%====================================================
+\section{Travaux existants}
+
+\subsection{Solutions NL2SQL dans l'état de l'art}
+
+\noindent
+La conversion automatique du langage naturel vers SQL est un sujet de recherche actif depuis plus d'une décennie.
+
+\noindent
+\textbf{Approches classiques (2015-2019):} Les premiers systèmes NL2SQL reposaient sur des architectures encoder-decoder (RNN/LSTM). Ces approches fonctionnaient pour des requêtes simples mais échouaient sur les jointures multiples.
+
+\noindent
+\textbf{Approches basées sur Transformers (2019-2021):} L'émergence des modèles Transformer (BERT, T5, BART) a marqué une amélioration significative, capturant mieux les dépendances à longue distance.
+
+\noindent
+\textbf{Approches modernes with few-shot (2022-2024):} Les LLMs (GPT-3, GPT-4) permettent l'approche few-shot: fournir quelques exemples en contexte plutôt qu'un entraînement spécifique.
+
+\noindent
+Le \textbf{benchmark Spider} (Yu et al., 2018) reste la référence académique avec 11,840 paires question-SQL sur 138 bases de données. Les meilleurs systèmes atteignent 85-90\% d'exactitude.
+
+\subsection{Projets analytiques miniers existants}
+
+\noindent
+L'industrie minière a investi dans les technologies analytiques, mais peu de projets adressent l'accès conversationnel aux données opérationnelles.
+
+\noindent
+\textbf{Outils BI traditionnels (Tableau, Power BI, Looker):} Majoritairement utilisés pour le reporting statique et les dashboards. Excellents pour les cas prévisibles, rigides pour les questions ad hoc.
+
+\noindent
+\textbf{Systèmes de gestion de flotte (Hexagon, Trimble):} Solutions propriétaires capturant les données de télémétrie. L'accès analytique complexe requiert souvent une intervention technique.
+
+\noindent
+\textbf{Initiatives d'IA dans la mine:} BHP, Rio Tinto, Glencore ont lancé des initiatives d'IA, mais ciblent des cas d'usage spécifiques (prédiction de pannes, optimisation d'extraction).
+
+\noindent
+\textbf{Lacune identifiée:} Il n'existe pas de solution standard « conversationnelle analytique pour mines » disponible clé-en-main. Kinross-Tasiast a donc une opportunité de développer une preuve de concept différenciante.
+
+\begin{table}[H]
+\centering
+\scriptsize
+\begin{tabular}{|l|c|c|c|c|}
+\hline
+\textbf{Solution} & \textbf{Accès conversationnel} & \textbf{Temps réel} & \textbf{On-premise} & \textbf{Coût annuel} \\
+\hline
+BI trad. (Tableau, Power BI) & Non & Partiel & Possible & \$50-200k \\
+\hline
+Gestion flotte (Hexagon) & Non & Oui & Possible & \$100-300k \\
+\hline
+Cloud analytics (Databricks) & Partiel & Oui & Non & \$200-500k \\
+\hline
+Chatbot cloud (ChatGPT) & Oui & Oui & Non & \$240/an \\
+\hline
+\textbf{Mon approche (Tasiast PoC)} & \textbf{Oui} & \textbf{Oui} & \textbf{Oui} & \textbf{Minimal (PoC)} \\
+\hline
+\end{tabular}
+\caption{Comparaison des solutions analytiques 
+minières existantes}
+{\small \textit{Sources: kinross2023annual pour Tasiast, analyses de marché publiques (Gartner 2023, McKinsey 2022) pour les gammes de prix — les chiffres sont des ordres de grandeur indicatifs.}}
+\label{tab:comparaison_solutions}
+\end{table}
+
+%====================================================
+\section{Justification de mon architecture}
+
+\subsection{Contraintes imposées par Kinross-Tasiast}
+
+\noindent
+Dès la définition du projet, l'équipe Connected Mine de Kinross-Tasiast a imposé quatre contraintes fondamentales:
+
+\begin{enumerate}
+    \item \textbf{Confidentialité absolue:} aucune donnée opérationnelle ne peut quitter le site minier.
+    \item \textbf{Déploiement on-premise:} pas de dépendance vers des serveurs cloud externes.
+    \item \textbf{Fiabilité des réponses:} les hallucinations sont inacceptables en contexte minier.
+    \item \textbf{Traçabilité complète:} chaque réponse doit pouvoir être justifiée et auditée.
+\end{enumerate}
+
+\subsection{Pourquoi RAG plutôt que LLM pur}
+
+\noindent
+Un LLM pur (GPT-4, Gemini, Deepseek) comprend le langage naturel mais présente deux risques majeurs:
+
+\begin{itemize}
+    \item \textbf{Hallucination:} génération de réponses fausses ou de colonnes inexistantes (observé jusqu'à 25\% sur mes tests).
+    \item \textbf{Connaissances figées:} pas de connaissance des KPIs spécifiques à Tasiast (formules de disponibilité, unités de mesure, etc.).
+\end{itemize}
+
+\noindent
+Le RAG résout ces problèmes en injectant dans le prompt des documents extraits d'une base de connaissances que je contrôle. Le LLM devient un moteur d'extraction guidé par des faits documentés.
+
+\subsection{Pourquoi NL2SQL plutôt que réponse textuelle}
+
+\noindent
+Trois raisons ont guidé ce choix:
+
+\begin{enumerate}
+    \item \textbf{Précision:} une requête SQL retourne des chiffres exacts, pas des approximations.
+    \item \textbf{Traçabilité:} l'utilisateur peut inspecter le SQL généré et vérifier la logique.
+    \item \textbf{Compatibilité:} les résultats SQL peuvent être intégrés aux outils BI existants de Kinross.
+\end{enumerate}
+
+\subsection{Pourquoi déploiement 100\% on-premise}
+
+\noindent
+Les données opérationnelles de Tasiast (réserves minérales, coûts de production, stratégies d'extraction) sont hautement stratégiques. Un transfert vers le cloud exposerait Kinross à des risques juridiques et concurrentiels. Mon architecture utilise exclusivement des composants locaux: Ollama (LLM), Weaviate (base vectorielle), PostgreSQL (données).\
+
+\noindent
+Le tableau ci-dessous résume les contraintes du projet et les solutions techniques apportées dans le cadre de ce projet.
+
+\begin{table}[H]
+\centering
+\begin{tabular}{|p{5cm}|p{8cm}|}
+\hline
+\textbf{Contrainte} & \textbf{Ma solution} \\
+\hline
+Confidentialité des données & Déploiement 100\% on-premise \\
+\hline
+Fiabilité des réponses & Architecture RAG + KB validée (103 documents) \\
+\hline
+Traçabilité & SQL visible + audit logs + collection QueryMetadata \\
+\hline
+Utilisateurs non-SQL & Interface conversationnelle React \\
+\hline
+KPIs évolutifs & Base de connaissances modifiable sans réentraînement \\
+\hline
+Latence acceptable & Caching Weaviate + optimisation Ollama \\
+\hline
+\end{tabular}
+\caption{Contraintes et solutions techniques associées}
+\label{tab:constraints_solutions}
+\end{table}
+
+%====================================================
+\section{Positionnement stratégique}
+
+\subsection{Ce que je réutilise de l'état de l'art}
+
+\noindent
+Ce projet s'appuie sur plusieurs éléments éprouvés:
+
+\begin{itemize}
+    \item \textbf{Architecture RAG:} paradigme académique actuel pour améliorer la fiabilité des LLMs.
+    \item \textbf{Approche few-shot:} utilisation d'un LLM pré-entraîné avec exemples en contexte.
+    \item \textbf{Schéma en étoile:} best practice analytique depuis plus de 20 ans.
+    \item \textbf{Validation multi-niveaux:} garde-fous de sécurité éprouvés.
+\end{itemize}
+
+\subsection{Mes innovations pour le contexte minier}
+
+\noindent
+Ce projet apporte quatre innovations adaptées au site de Tasiast:
+
+\begin{enumerate}
+    \item \textbf{Adaptation au domaine minier:} base de connaissance spécialisée construite par ingénierie inverse sur les données réelles.
+    \item \textbf{Déploiement 100\% on-premise:} pas d'API cloud, tout tourne sur le serveur du site.
+    \item \textbf{Pipeline de validation adaptée:} 6 stages cumulatifs pour requêtes simples, fallback global pour requêtes complexes.
+    \item \textbf{UX conversationnelle:} interface fluide où l'utilisateur pose des questions en langage naturel.
+\end{enumerate}
+
+\subsection{Positionnement sur le marché}
+\noindent
+Ma solution se positionne dans le quadrant « haute flexibilité + haute fiabilité », là où les chatbots à règles (fiables mais rigides) et les LLM purs (flexibles mais hallucinés) échouent. Ce positionnement correspond exactement aux besoins de Kinross-Tasiast.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[scale=1.3, every node/.style={font=\large, align=center}]
+% AXES
+\draw[->, ultra thick, black, line width=2pt] (0,0) -- (10,0);
+\draw[->, ultra thick, black, line width=2pt] (0,0) -- (0,9);
+% LABELS DES AXES
+\node[font=\large\bfseries] at (10, -0.9) {Fiabilité →};
+\node[font=\large\bfseries] at (-1.2, 9.3) {Flexibilité ↑};
+% GRILLE QUADRANTS
+\draw[gray, dashed, line width=1pt] (5, 0) -- (5, 9);
+\draw[gray, dashed, line width=1pt] (0, 4.5) -- (10, 4.5);
+% QUADRANT BAS-GAUCHE
+\node[font=\small, color=gray, anchor=center] at (2.5, 0.5) {Peu flexible\\Peu fiable};
+% QUADRANT BAS-DROIT
+\node[font=\small, color=gray, anchor=center] at (7.5, 0.5) {Peu flexible\\Très fiable};
+% RÈGLES (décalé vers milieu)
+\node[draw, circle, fill=orange!40, minimum size=1.3cm, ultra thick, line width=2pt] (rules) at (6, 2) {
+  \textbf{\large Règles}
+};
+% BI TRAD (décalé vers milieu)
+\node[draw, circle, fill=yellow!40, minimum size=1.3cm, ultra thick, line width=2pt] (bi) at (7.5, 2.8) {
+  \textbf{\large BI trad}
+};
+% QUADRANT HAUT-GAUCHE
+\node[font=\small, color=gray, anchor=center] at (2.5, 8.5) {Flexible\\Peu fiable};
+% QUADRANT HAUT-DROIT
+\node[font=\small, color=green, anchor=center] at (7.5, 8.5) {
+  \textbf{\large Flexible}\\
+  \textbf{\large ET Fiable ✓}
+};
+% LLM PUR (décalé vers milieu)
+\node[draw, circle, fill=red!40, minimum size=1.2cm, ultra thick, line width=2pt] (llm) at (3.5, 7) {
+  \textbf{\large LLM pur}
+};
+\node[font=\small, anchor=north] at (3.5, 5.7) {Hallucination ⚠};
+% RAG (décalé vers milieu)
+\node[draw, circle, fill=green!40, minimum size=1.6cm, ultra thick, line width=3pt] (rag) at (6.8, 6.5) {
+  \textbf{\large RAG}
+};
+\node[font=\small, anchor=north, color=green!60!black] at (6.8, 5) {Excellent};
+% NOTRE APPROCHE
+\node[draw, rectangle, minimum width=3cm, minimum height=1.2cm, fill=blue!50, ultra thick, line width=3pt, rounded corners=0.15cm] 
+  (tasiast) at (7.5, 8.5) {
+  \textbf{\large Mon approche}\\
+  \textbf{\large (Tasiast)}
+};
+% Flèche vers NOTRE APPROCHE
+\draw[->, ultra thick, blue, line width=3pt] (6.8, 7.5) -- (7.2, 8);
+% MEILLEUR CHOIX
+\node[draw, rectangle, fill=blue!70, text=white, minimum width=2.8cm, minimum height=0.7cm, ultra thick, rounded corners=0.1cm] 
+  at (7.5, 10) {
+  \textbf{\large ✓ MEILLEUR CHOIX}
+};
+% LÉGENDE
+\node[font=\small, anchor=west] at (0.3, -1.5) {
+  \textbf{Plus à droite} = Plus fiable | \textbf{Plus haut} = Plus flexible
+};
+\end{tikzpicture}
+\caption{Positionnement stratégique des approches conversationnelles.}
+\label{fig:positioning}
+\end{figure}
+
+
+%====================================================
+\section{Conclusion}
+
+\noindent
+Ce chapitre a établi les fondations conceptuelles et théoriques du projet. J'ai défini les concepts clés (NL2SQL, RAG, LLM, embeddings), examiné l'état de l'art des solutions NL2SQL et des outils miniers existants, et justifié mes choix architecturaux (RAG plutôt que LLM pur, NL2SQL plutôt que texte libre, déploiement on-premise).
+
+\noindent
+Le positionnement stratégique montre que ma solution occupe une niche originale: allier flexibilité et fiabilité dans un environnement minier contraint.
+
+\noindent
+Le chapitre suivant détaille la mise en œuvre concrète: les technologies choisies, l'architecture logicielle déployée, et les résultats obtenus durant mes quatre mois de stage.
+

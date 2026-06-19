@@ -1,0 +1,372 @@
+\documentclass[12pt, a4paper]{report}
+
+% ---- Polices et langues ----
+\usepackage{fontspec}       % Polices modernes
+\usepackage{polyglossia}    % Gestion des langues
+
+\setmainlanguage{french}        % langue principale
+\setotherlanguages{english, arabic} % langues secondaires
+\usepackage{amsmath}
+\usepackage{amsfonts}
+\usepackage{amssymb}
+% Polices
+\defaultfontfeatures{Ligatures=TeX}
+\setmainfont{Times New Roman}[
+  Path=./fonts/times-new-roman/,
+  UprightFont=Times.TTF,
+  BoldFont=Timesbd.TTF,
+  ItalicFont=Timesi.TTF,
+  BoldItalicFont=Timesbi.TTF,
+]
+\newfontfamily\arabicfont[Script=Arabic,Scale=1.2]{Amiri}
+\newfontfamily\englishfont{Times New Roman}[
+  Path=./fonts/times-new-roman/,
+  UprightFont=Times.TTF,
+  BoldFont=Timesbd.TTF,
+  ItalicFont=Timesi.TTF,
+  BoldItalicFont=Timesbi.TTF,
+]
+
+\usepackage{microtype} % typographie fine
+
+% ---- Couleurs & Graphiques (Déclarés tôt pour éviter les conflits) ----
+\usepackage[dvipsnames]{xcolor}
+\usepackage{graphicx}
+\graphicspath{{images/}{./images/}}
+% ---- TikZ et Tracés (Regroupés sans doublons) ----
+\usepackage{tikz}
+\usetikzlibrary{shapes, arrows, positioning, calc, through, arrows.meta, shapes.geometric, fit, backgrounds}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.18}
+
+% ---- Mise en page ----
+\usepackage[top=2.5cm, bottom=2.5cm, left=3cm, right=2.5cm]{geometry}
+\usepackage{setspace}
+\onehalfspacing
+\setlength{\parindent}{1.15cm}
+\setlength{\parskip}{0.25\baselineskip}
+\usepackage{indentfirst}
+\usepackage{ragged2e}
+\frenchspacing
+\setlength{\emergencystretch}{2em}
+\tolerance=1800
+\pretolerance=300
+\hyphenpenalty=80
+\exhyphenpenalty=80
+\clubpenalty=10000
+\widowpenalty=10000
+\displaywidowpenalty=10000
+
+% ---- Définition des Couleurs de l'école & entreprise ----
+\sloppy
+\definecolor{espGreen}{RGB}{0, 128, 0}
+\definecolor{espBlue}{RGB}{0, 51, 102}
+\definecolor{kinrossGold}{RGB}{179, 140, 57}
+\definecolor{lightBlue}{RGB}{230, 240, 255}
+\definecolor{lightGold}{RGB}{255, 248, 220}
+\definecolor{kinrossBlack}{HTML}{000009}
+
+% ---- Titres ----
+\usepackage{titlesec}
+\titleformat{\chapter}[display]
+  {\normalfont\bfseries\Huge}
+  {\chaptername~\thechapter}
+  {0.5em}
+  {\Huge}
+\titlespacing*{\chapter}{0pt}{-10pt}{28pt}
+\titleformat{\section}[block]
+  {\normalfont\Large\bfseries}
+  {\thesection}{0.8em}{}
+\titlespacing*{\section}{0pt}{18pt plus 4pt minus 2pt}{8pt}
+\titleformat{\subsection}[block]
+  {\normalfont\large\bfseries}
+  {\thesubsection}{0.8em}{}
+\titlespacing*{\subsection}{0pt}{14pt plus 3pt minus 2pt}{6pt}
+\titleformat{\subsubsection}[block]
+  {\normalfont\normalsize\bfseries}
+  {\thesubsubsection}{0.8em}{}
+\titlespacing*{\subsubsection}{0pt}{12pt plus 2pt minus 1pt}{4pt}
+\titleformat{\subsection}[block]
+  {\normalfont\large\bfseries}
+  {\thesubsection}{0.8em}{}
+\titlespacing*{\subsection}{0pt}{14pt plus 3pt minus 2pt}{12pt}
+\setcounter{secnumdepth}{3}
+\setcounter{tocdepth}{3}
+
+% ---- Table des matières ----
+\usepackage{tocloft}
+\renewcommand{\cftchapfont}{\bfseries}
+\renewcommand{\cftchappagefont}{\bfseries}
+\renewcommand{\cftchapleader}{\cftdotfill{\cftdotsep}}
+\renewcommand{\cftsecleader}{\cftdotfill{\cftdotsep}}
+\renewcommand{\cftsubsecleader}{\cftdotfill{\cftdotsep}}
+\setlength{\cftbeforechapskip}{6pt}
+\setlength{\cftbeforesecskip}{2pt}
+
+% ---- Noms en français (manuels, sans babel french) ----
+\renewcommand{\chaptername}{Chapitre}
+\renewcommand{\contentsname}{Table des matières}
+\renewcommand{\listfigurename}{Liste des figures}
+\renewcommand{\listtablename}{Liste des tableaux}
+\renewcommand{\figurename}{Fig.}
+\renewcommand{\tablename}{Tableau}
+\renewcommand{\appendixname}{Annexe}
+\renewcommand{\bibname}{Références}
+
+% ---- En-têtes & Pieds de page (à mettre dans le préambule) ----
+\usepackage{fancyhdr}
+\fancyhf{}
+\fancyhead[L]{\small\textit{\textbf{Projet de fin d'étude}}}
+\fancyhead[R]{\includegraphics[height=0.8cm]{logo_esp.png}}
+\fancyfoot[C]{\thepage}
+\renewcommand{\headrulewidth}{0.4pt}
+\setlength{\headheight}{27.2pt}
+\setlength{\headsep}{30pt}
+
+\fancypagestyle{plain}{
+  \fancyhf{}
+  \fancyfoot[C]{\thepage}
+  \renewcommand{\headrulewidth}{0pt}
+}
+
+% ---- Tableaux & Listes ----
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{longtable}
+\usepackage{tabularx}
+\usepackage{multirow}
+\usepackage{enumitem}
+\usepackage{float}
+\usepackage{pdflscape}
+\setlist{noitemsep, topsep=3pt}
+
+% ---- Légendes (taille 10) ----
+\usepackage{caption}
+\captionsetup[figure]{font=footnotesize, labelfont=bf, position=below}
+\captionsetup[table]{font=footnotesize, labelfont=bf, position=above}
+
+% ---- Code source ----
+\usepackage{listings}
+\lstset{
+  basicstyle=\ttfamily\footnotesize,
+  keywordstyle=\color{espBlue}\bfseries,
+  commentstyle=\color{gray}\itshape,
+  stringstyle=\color{kinrossGold},
+  frame=single, breaklines=true,
+  numbers=left, numberstyle=\tiny\color{gray},
+  captionpos=b, language=Python,
+  showstringspaces=false, tabsize=2
+}
+
+% ---- Boîtes colorées ----
+\usepackage{tcolorbox}
+\tcbuselibrary{breakable, skins}
+
+
+% ---- Abréviations (sans glossaries) ----
+\newcommand{\acr}[1]{\textit{#1}}
+
+% ---- Configuration des liens PDF (Placé à la toute fin du préambule) ----
+% colorlinks=true supprime les cadres rouges. linkcolor=black rend le texte de la table des matières noir et propre.
+\usepackage[colorlinks=true, linkcolor=black, citecolor=blue, urlcolor=blue]{hyperref}
+
+% ============================================================
+%  DOCUMENT
+% ===========================================================
+
+\begin{document}
+\justifying
+
+% ============================================================
+\newgeometry{top=1.8cm,bottom=1.8cm,left=2.5cm,right=2.5cm}
+\thispagestyle{empty}
+\setlength{\parskip}{0pt}
+
+\definecolor{goldtasiast}{RGB}{218,165,32}
+\definecolor{espblue}{RGB}{0,51,153}
+
+% EN-TÊTE : Ministères | Logo ESP | République
+\noindent
+\begin{minipage}[c]{0.33\textwidth}
+  \raggedright\footnotesize\setlength{\baselineskip}{13pt}
+  \textarabic{وزارة التعليم العالي والبحث العلمي}\\
+  Ministère de l'Enseignement\\
+  Supérieur et de la Recherche\\
+  Scientifique\\[5pt]
+  {\scriptsize\textarabic{وزارة الدفاع وشؤون المتقاعدين وأولاد الشهداء}}\\
+  Ministère de la Défense, des Affaires des retraités et des enfants de martyrs
+\end{minipage}%
+\hfill
+\begin{minipage}[c]{0.26\textwidth}
+  \centering
+  \includegraphics[height=2.9cm]{images/logo_Esp.png}
+\end{minipage}%
+\hfill
+\begin{minipage}[c]{0.33\textwidth}
+  \raggedleft\footnotesize\setlength{\baselineskip}{13pt}
+  \textarabic{الجمهورية الإسلامية الموريتانية}\\
+  République Islamique de Mauritanie\\[5pt]
+  \textarabic{شرف - إخاء - عدل}\\
+  Honneur - Fraternité - Justice
+\end{minipage}
+
+\vspace{0.35cm}
+
+% NOM DE L'ÉCOLE
+\begin{center}
+  {\footnotesize\textarabic{المدرسة العليا متعددة التقنيات}}\\[3pt]
+  {\LARGE\bfseries École Supérieure Polytechnique}
+\end{center}
+
+\vspace{0.3cm}
+
+% TYPE DE DOCUMENT ET DIPLÔME
+\begin{center}
+  {\large\bfseries Mémoire de Projet de Fin d'Études}\\[5pt]
+  {\normalsize\itshape En vue de l'obtention du titre :}\\[8pt]
+  {\fontsize{26}{30}\selectfont\bfseries INGÉNIEUR}\\[5pt]
+  {\normalsize\bfseries Spécialité : Informatique, Réseaux \& Télécommunications}
+\end{center}
+
+\vspace{0.3cm}
+
+% TITRE DU PROJET (encadré double filet)
+\begingroup
+  \setlength{\fboxsep}{12pt}
+  \setlength{\fboxrule}{1.5pt}
+  \noindent\fbox{\parbox{\dimexpr\textwidth-2\fboxsep-2\fboxrule\relax}{\centering
+    {\Large\bfseries\color{espblue}
+      Agent Conversationnel Intelligent pour l'Analyse Opérationnelle : Cas du Site Minier de Kinross-Tasiast}}%
+  }%
+\endgroup
+
+\vspace{0.35cm}
+
+% ORGANISME D'ACCUEIL
+\begin{center}
+  {\normalsize\bfseries Organisme d'accueil :}\\[7pt]
+  \colorbox{black}{\color{white}\large\bfseries\quad KINROSS \quad}%
+  \hspace{0.8cm}%
+  {\color{goldtasiast}\fontsize{20}{24}\selectfont\bfseries Tasiast}
+\end{center}
+
+\vspace{0.35cm}
+
+% RÉALISÉ PAR | SOUS LA DIRECTION DE
+\noindent
+\begin{minipage}[t]{0.47\textwidth}
+  \raggedright
+  {\small\itshape Réalisé par :}\\[4pt]
+  Moussa Mahmoud Ba
+\end{minipage}%
+\hfill
+\begin{minipage}[t]{0.47\textwidth}
+  \raggedleft
+  {\small\itshape Sous la direction de :}\\[4pt]
+  Ing. Bounena Cheikh Med Vadel\\
+  Ing. Mohamed Lemine Belly\\
+  PhD. Mohamedou M. Abdou Debagh
+\end{minipage}
+
+\vspace{0.35cm}
+
+% JURY
+\begin{center}
+  {\small\itshape Soutenu Juin 2026, devant le jury :}\\[6pt]
+  \footnotesize
+  \begin{tabular}{lll}
+    –. ——           & ESP     & Président    \\[2pt]
+    –. ——                       & ESP     & Examinateur  \\[3pt]
+    PhD. Mohamedou M. Abdou Debagh & ESP & Encadrant \\[3pt]
+    –. —— ——                    & ESP     & Rapporteure  \\[3pt]
+    Ing. Mohamed Lemine Belly    & KINROSS & Encadrant \\
+  \end{tabular}
+\end{center}
+
+\vfill
+
+% ANNÉE UNIVERSITAIRE (ancrée en bas)
+\begin{center}
+  {\small\itshape Année universitaire}\\[3pt]
+  {\large\bfseries 2025/2026}
+\end{center}
+
+\setlength{\parskip}{5pt}
+\clearpage
+\restoregeometry
+% ============================================================
+% PAGES PRÉLIMINAIRES
+% ============================================================
+\pagenumbering{Roman}
+\setcounter{page}{1}
+
+% ---- Dédicace ----
+\input{sections/dedicace}
+\newpage
+
+% ---- Remerciements ----
+\chapter*{Remerciements}
+\addcontentsline{toc}{chapter}{Remerciements}
+\justify
+\noindent
+Je tiens à exprimer ma profonde gratitude à toutes les personnes et institutions qui ont contribué à la réalisation de ce projet de fin d'études.
+
+\noindent J'adresse tout d'abord mes remerciements à 
+\textbf{M. Mohamed Lemine Belly}, mon encadrant industriel au sein de Kinross-Tasiast, pour son accompagnement méthodique, sa disponibilité, et la confiance qu'il m'a accordée tout au long de cette mission. Sa guidance a été déterminante pour la réussite de ce projet.
+
+\noindent J'exprime également ma reconnaissance à 
+\textbf{M. Mohamedou M. Abdou Debagh}, 
+mon encadrant académique à l'École Supérieure Polytechnique (ESP), pour la qualité de son suivi, ses orientations scientifiques, et ses conseils précieux, qui ont largement contribué à la structuration et à l'approfondissement de ce travail.
+
+\noindent Mes remerciements vont également à l'ensemble des collaborateurs du département \textbf{IT (Information 
+Technology)} de Kinross-Tasiast pour leur accueil professionnel, la qualité des échanges techniques, et la 
+collaboration constructive instaurée tout au long du stage.
+
+\bigskip
+
+
+\noindent Enfin, je remercie chaleureusement ma famille et mes 
+proches pour leur soutien moral constant, leur patience, et 
+leurs encouragements, qui ont été une source de motivation 
+essentielle durant toutes les étapes de mon parcours 
+académique.
+
+\vspace{0.5cm}
+\noindent\textit{Moussa Mahmoud Ba}
+
+\newpage
+
+% ---- Résumé / Abstract / Lexique ----
+\input{sections/resume}
+\newpage
+\input{sections/abstract}
+\newpage
+
+% ---- Tables ----
+\tableofcontents
+\newpage
+\phantomsection
+\listoffigures
+\newpage
+\phantomsection
+\listoftables
+\newpage
+\input{sections/lexique}
+\newpage
+
+% ============================================================
+% CORPS DU RAPPORT
+% ============================================================
+\pagenumbering{arabic}
+\setcounter{page}{1}
+\pagestyle{fancy}
+
+\input{sections/chapter1}
+\input{sections/chapter2}
+\input{sections/chapter3}
+\input{sections/chapter4}
+\input{sections/conclusion}
+\input{sections/references}
+\input{sections/annexes}
+
+\end{document}

@@ -1,0 +1,981 @@
+\chapter{Méthodologie et conception}
+\section{Démarche méthodologique}
+\thispagestyle{fancy}
+\noindent Ce projet a été conduit selon une approche itérative de type \textbf{preuve de
+concept (PoC)}. L'objectif principal était de valider la faisabilité technique
+d'un agent conversationnel capable d'interroger une base de données minière en
+langage naturel, sans nécessiter de connaissances en SQL de la part de
+l'utilisateur.
+
+La démarche s'est articulée en quatre phases successives :
+
+\begin{enumerate}
+  \item \textbf{Analyse du besoin} — identification des questions
+        opérationnelles récurrentes posées par les équipes de Kinross Gold /
+        Tasiast, et des KPIs clés du domaine minier (temps d'utilisation,
+        production, teneur en or).
+
+  \item \textbf{Conception de l'architecture} — choix d'une architecture RAG
+        (\textit{Retrieval-Augmented Generation}) combinant un LLM local avec
+        une base de connaissance vectorielle, afin de répondre aux contraintes
+        de confidentialité des données.
+
+  \item \textbf{Développement itératif} — implémentation du pipeline de
+        traitement, du schéma de base de données, et de l'interface utilisateur
+        par cycles courts de développement-test-correction.
+
+  \item \textbf{Validation et évaluation} — tests fonctionnels sur des
+        requêtes opérationnelles réelles, vérification de la validité SQL
+        générée, et évaluation de la pertinence des réponses produites.
+\end{enumerate}
+\section{Données utilisées}
+
+\noindent Deux catégories de données ont été mobilisées dans ce projet : des données 
+transactionnelles issues du système opérationnel \textbf{Connected-mining (OLTP)}, et des 
+données analytiques agrégées provenant du cube \textbf{TAS-Cube (OLAP)}.
+
+\subsection*{Présentation des deux sources de données}
+
+\begin{itemize}
+    \item \textbf{Connected-mining (OLTP)} : le système transactionnel principal de la mine. 
+    Il enregistre en temps réel l'ensemble des événements opérationnels — équipements, 
+    plannings, activités terrain — dans un modèle relationnel normalisé, conçu pour 
+    l'écriture et la cohérence des transactions.
+
+    \item \textbf{TAS-Cube (OLAP)} : le module analytique alimenté directement par 
+    Connected-mining. La synchronisation entre les deux systèmes s'effectue toutes les 
+    \textbf{15 minutes}, garantissant une fraîcheur des données proche du temps réel 
+    pour les analyses opérationnelles.
+\end{itemize}
+
+\subsection*{Choix de TAS-Cube comme source principale}
+
+\noindent Bien que Connected-mining soit la source primaire, j'ai délibérément choisi 
+de travailler sur TAS-Cube pour les raisons suivantes :
+
+\begin{itemize}
+    \item Le modèle OLTP de Connected-mining est fortement normalisé, ce qui implique de 
+    nombreuses jointures entre tables pour reconstituer une mesure métier simple, 
+    rendant la génération automatique de SQL complexe et fragile.
+
+    \item TAS-Cube, en tant que cube OLAP, expose directement les \textbf{mesures 
+    agrégées} (utilisation, disponibilité, production, etc.) dans une structure 
+    optimisée pour la lecture analytique.
+
+    \item Mon système répondant à des questions portant sur des \textbf{mesures 
+    opérationnelles}, l'OLAP est architecturalement mieux adapté : moins de jointures, 
+    requêtes plus simples et résultats plus fiables.
+\end{itemize}
+\subsection*{Modèle logique du Data Warehouse}
+
+\noindent TAS-Cube est organisé selon une architecture de type \textbf{star schema} 
+(schéma en étoile), dans laquelle chaque processus métier est représenté par une 
+\textbf{table de faits} centrale, reliée à un ensemble de \textbf{tables de dimensions} 
+décrivant le contexte de chaque mesure.
+
+\noindent Le cube expose quatre tables de faits couvrant les principaux processus 
+opérationnels de la mine :
+
+\begin{itemize}
+    \item \textbf{FactEvent} : enregistre les événements opérationnels des équipements 
+    (temps d'utilisation, pannes, arrêts) au grain quart d'heure par unité.
+    
+    \item \textbf{FactPlan} : stocke les valeurs planifiées par métrique, permettant 
+    les comparaisons plan/réel sur les indicateurs de performance.
+    
+    \item \textbf{FactDrilling} : capture les données de forage trou par trou 
+    (profondeur, durée, précision de positionnement).
+    
+    \item \textbf{FactLoadHaulProduction} : trace les cycles de chargement et transport 
+    (durées, tonnages, distances) par chargeur et camion.
+\end{itemize}
+
+\noindent La figure \ref{fig:modele_logique} présente le modèle logique global de 
+TAS-Cube, illustrant les relations entre les tables de faits et leurs dimensions associées.
+
+%% ──── DIAGRAMME ────
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=\textwidth]{images/modele_logique.png}
+    \caption{Modèle logique du Data Warehouse TAS-Cube}
+    \label{fig:modele_logique}
+\end{figure}
+
+%% ──── DESCRIPTION DU DIAGRAMME ────
+\noindent Ce modèle met en évidence deux catégories de dimensions :
+
+\begin{itemize}
+    \item \textbf{Dimensions conformées} — partagées par l'ensemble des tables de faits : 
+    \textit{DimOperation} et \textit{DimDate}. Cette conformité garantit la cohérence 
+    des analyses croisées entre processus métier.
+
+    \item \textbf{Dimensions spécifiques} — propres à un seul processus : 
+    \textit{DimTimeCode} et \textit{DimTimeSubCode} pour FactEvent, 
+    \textit{DimPlanMetric} et \textit{DimPlanGroup} pour FactPlan, 
+    et \textit{DimBlastHoleType} pour FactDrilling.
+\end{itemize}
+
+\noindent Par ailleurs, certaines dimensions sont utilisées en mode 
+\textbf{\textit{role-playing}} : \textit{DimLocation} apparaît deux fois dans 
+\textit{FactLoadHaulProduction} sous les rôles \textit{Origin} et \textit{Destination}, 
+et \textit{DimEquipment} représente à la fois le chargeur (\textit{Loader}) et le 
+camion (\textit{Hauler}).
+\subsection{Schéma en étoile de l'entrepôt de données}
+
+\noindent Les données sont organisées dans un entrepôt de données PostgreSQL selon un
+\textbf{schéma en étoile} composé de tables de faits et de tables de
+dimensions :
+\subsubsection{Schéma en étoile de FactEvent}
+
+\noindent La figure~\ref{fig:fact-event-erd} présente le schéma en étoile de la table 
+de faits \texttt{FactEvent}, qui centralise les événements opérationnels de 
+la flotte. Elle est reliée à huit dimensions couvrant les équipements, les 
+opérateurs, les localisations, les matériaux, les codes temps et la dimension 
+temporelle. Le grain de ce schéma est défini au niveau événement $\times$ 
+unité $\times$ quart d'heure.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=\textwidth]{images/FactEvent ERD.png}
+    \caption{Schéma en étoile de la table \texttt{FactEvent}}
+    \label{fig:fact-event-erd}
+\end{figure}
+\subsubsection{Schéma en étoile de FactPlan}
+
+\noindent La figure~\ref{fig:fact-plan-erd} présente le schéma en étoile de la table 
+\texttt{FactPlan}, dédiée aux données de planification opérationnelle. Elle 
+s'articule autour de quatre dimensions : opération, date, métrique de plan 
+et groupe de plan. Le grain est défini au niveau opération $\times$ date 
+$\times$ métrique.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=\textwidth]{images/FactPlan ERD.png}
+    \caption{Schéma en étoile de la table \texttt{FactPlan}}
+    \label{fig:fact-plan-erd}
+\end{figure}
+\subsubsection{Schéma en étoile de FactDrilling}
+
+\noindent La figure~\ref{fig:fact-drilling-erd} présente le schéma en étoile de la table 
+\texttt{FactDrilling}, dédiée aux données de forage et de tir. Elle 
+s'articule autour de six dimensions : opération, date, équipement, 
+opérateur, type de trou et localisation. Le grain est défini au niveau 
+trou $\times$ unité $\times$ quart d'heure.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=\textwidth]{images/FactDrilling_ERD.png}
+    \caption{Schéma en étoile de la table \texttt{FactDrilling}}
+    \label{fig:fact-drilling-erd}
+\end{figure}
+\subsubsection{Schéma en étoile de FactLoadHaulProduction}
+
+\noindent La figure~\ref{fig:fact-lhp-erd} présente le schéma en étoile de la table 
+\texttt{FactLoadHaulProduction}, dédiée aux données de chargement et de 
+transport de matériau. Elle s'articule autour de six dimensions : opération, 
+date, équipement, opérateur, matériau et localisation. Le grain est défini 
+au niveau cycle $\times$ unité $\times$ quart d'heure.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=\textwidth]{images/FactLoadHaulProduction ERD.png}
+    \caption{Schéma en étoile de la table \texttt{FactLoadHaulProduction}}
+    \label{fig:fact-lhp-erd}
+\end{figure}
+
+\subsection{Base de connaissance métier (RAG)}
+
+\noindent En complément des données transactionnelles, une base de connaissance métier
+a été constituée et indexée dans \textbf{Weaviate} pour alimenter le module
+RAG (\textit{Retrieval-Augmented Generation}). Elle contient \textbf{58
+documents} structurés en trois types :
+
+\begin{itemize}
+  \item \textbf{Mesures / KPIs} — définitions formelles des indicateurs
+        opérationnels avec leur formule de calcul et leur unité (ex. :
+        \textit{Down Time}, \textit{Operating Time}, \textit{Ounces per
+        Tonne}, \textit{Payload Weight}) ;
+  \item \textbf{Exemples SQL} — requêtes de référence annotées,
+        représentatives des cas d'usage récurrents, utilisées pour guider
+        la génération ;
+  \item \textbf{Connaissances domaine} — règles métier et contraintes de
+        calcul spécifiques à l'exploitation minière (conditions de filtrage,
+        unités normalisées, formules de production).
+\end{itemize}
+
+\paragraph{Rôle de la base de connaissance}
+Cette base joue un rôle central dans la qualité des réponses produites : elle
+fournit au LLM le contexte métier nécessaire pour générer des requêtes SQL
+correctes et sémantiquement pertinentes, sans hallucination sur les noms de
+colonnes ou les formules de calcul.
+% ── À insérer à la fin de votre section 4.3.6 ────────────────
+% Ajoutez cette ligne juste après "...formules de calcul."
+%
+% La figure~\ref{fig:kb-construction} illustre le processus
+% de construction et d'indexation de la base de connaissance.
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[
+    node distance=0.7cm and 0.3cm,
+    every node/.style={font=\small},
+    box/.style={
+        rectangle, rounded corners=4pt, draw, thick,
+        minimum height=0.9cm, text centered, align=center
+    },
+    src/.style={box, fill=blue!8, draw=blue!40, minimum width=3.5cm},
+    proc/.style={box, fill=blue!5, draw=blue!40, minimum width=10cm},
+    cat/.style={box, minimum width=3.8cm, minimum height=1.4cm},
+    load/.style={box, fill=blue!5, draw=blue!40, minimum width=10cm},
+    dest/.style={box, fill=teal!10, draw=teal!50, minimum width=10cm},
+    arr/.style={-{Stealth[length=5pt]}, thick},
+]
+
+% Sources
+\node[src] (ddl) {Schéma DDL\\[-2pt]{\scriptsize PostgreSQL}};
+\node[src, right=0.5cm of ddl] (equipes) {Équipes Kinross\\[-2pt]{\scriptsize Règles métier}};
+\node[src, right=0.5cm of equipes] (cas) {Cas d'usage\\[-2pt]{\scriptsize Questions terrain}};
+
+% Rédaction
+\node[proc, below=0.8cm of equipes] (redac) {
+    \textbf{Rédaction manuelle + validation croisée}
+};
+
+% Label
+\node[below=0.55cm of redac, font=\scriptsize\itshape, text=gray]
+    {};
+
+% Categories
+\node[cat, fill=teal!10, draw=teal!50,
+      below left=1cm and 2.5cm of redac.south] (meas) {
+    \textbf{measure}\\[2pt]
+    {\scriptsize KPIs · formules}\\
+    {\scriptsize unités · tables}
+};
+\node[cat, fill=red!8, draw=red!40,
+      below=1cm of redac] (sql) {
+    \textbf{sql\_example}\\[2pt]
+    {\scriptsize Requêtes de}\\
+    {\scriptsize référence annotées}
+};
+\node[cat, fill=orange!10, draw=orange!50,
+      below right=1cm and 2.5cm of redac.south] (dom) {
+    \textbf{domain\_knowledge}\\[2pt]
+    {\scriptsize Règles métier}\\
+    {\scriptsize hiérarchies · filtres}
+};
+
+% kb-loader(load\_knowledge\_base.py)
+\node[load, below=1.2cm of sql] (loader) {
+    \textbf{kb-loader} (\texttt{})\\[-2pt]
+    {\scriptsize UUID déterministe · mode UPSERT · anti-duplication}
+};
+
+% Embeddings
+\node[box, fill=gray!10, draw=gray!50, minimum width=8cm,
+      below=0.6cm of loader] (emb) {
+    \textbf{t2v-transformers} — BAAI/BGE-M3 ONNX\\[-2pt]
+    {\scriptsize Vectorise uniquement le champ \texttt{content}}
+};
+
+% Weaviate
+\node[dest, below=0.6cm of emb] (weav) {
+    \textbf{Weaviate — KnowledgeChunk}\\[-2pt]
+    {\scriptsize Recherche hybride BM25 + sémantique}
+};
+
+% Arrows
+\draw[arr] (ddl.south)    -- ++(0,-0.2) -| ([xshift=-2cm]redac.north);
+\draw[arr] (equipes)      -- (redac);
+\draw[arr] (cas.south)    -- ++(0,-0.2) -| ([xshift=2cm]redac.north);
+
+\draw[arr] (redac.south)  -- ++(0,-0.25) -| (meas.north);
+\draw[arr] (redac)        -- ++(0,-1) -- (sql.north);
+\draw[arr] (redac.south)  -- ++(0,-0.25) -| (dom.north);
+
+\draw[arr] (meas.south)   -- ++(0,-0.3) -| ([xshift=-2.5cm]loader.north);
+\draw[arr] (sql)           -- (loader);
+\draw[arr] (dom.south)    -- ++(0,-0.3) -| ([xshift=2.5cm]loader.north);
+
+\draw[arr] (loader)       -- (emb);
+\draw[arr] (emb)          -- (weav);
+
+\end{tikzpicture}
+\caption{Construction et indexation de la base de connaissance RAG}
+\label{fig:kb-construction}
+\end{figure}
+% ============================================================
+%   SECTION 4.3 — Préparation et qualité des données
+%   PFE — Connected Mine Analytics Conversational Agent
+%   Auteur  : Khelihena Sid Brahim
+%
+%   Packages requis dans le préambule :
+%     \usepackage{tikz}
+%     \usetikzlibrary{arrows.meta, positioning}
+%     \usepackage{booktabs}
+% ============================================================
+
+\section{Préparation et qualité des données}
+
+La qualité des réponses produites par le système CM-AI Agent repose
+directement sur la fiabilité et la fraîcheur des données qu'il
+exploite. Les données opérationnelles hébergées dans le cube
+\texttt{TASIAST\_CUBE} étant maintenues et nettoyées en amont par
+les équipes data de Kinross-Tasiast, le travail de préparation
+réalisé dans ce projet porte sur deux aspects~: la migration
+automatisée des données vers l'entrepôt PostgreSQL, et la validation
+de l'intégrité du schéma en étoile après chaque migration.
+
+
+% ══════════════════════════════════════════════════════════════
+%   PARTIE 1 — Pipeline de migration automatisé
+% ══════════════════════════════════════════════════════════════
+
+\subsection{Pipeline de migration automatisé}
+
+Un pipeline de migration automatisé a été développé en Python
+ pour alimenter quotidiennement
+l'entrepôt PostgreSQL du système CM-AI Agent à partir du cube OLAP
+source. Ce pipeline est planifié via \textit{Windows Task Scheduler}
+et orchestre la synchronisation de \textbf{12~tables} réparties en
+trois catégories, chacune suivant une stratégie de mise à jour
+adaptée.
+
+\paragraph{Synchronisation des dimensions (9~tables).}
+Les tables de dimensions sont synchronisées par clé primaire~: les
+nouveaux enregistrements présents dans la source sont insérés, et les
+enregistrements supprimés de la source sont retirés de PostgreSQL.
+En cas de violation de clé étrangère (enregistrement encore référencé
+par une table de faits), la suppression est annulée et un
+avertissement est consigné, sans interrompre le processus. Les sept
+dimensions principales (\texttt{DimLocation}, \texttt{DimEquipment},
+\texttt{DimOperator}, \texttt{DimMaterial}, \texttt{DimTimeCode},
+\texttt{DimTimeSubCode}, \texttt{DimOperation}) sont synchronisées
+quotidiennement. Les deux dimensions de planification
+(\texttt{DimPlanMetric}, \texttt{DimPlanGroup}) ne sont
+synchronisées qu'en fin de mois.
+
+\paragraph{Rafraîchissement des faits journaliers (2~tables).}
+\texttt{FactEvent} et \texttt{FactLoadHaulProduction} suivent une
+stratégie incrémentale de type \textit{drop-last-day}~: le pipeline
+identifie la date maximale (\texttt{Dateop}) présente dans
+PostgreSQL, supprime tous les enregistrements de cette dernière
+journée, puis réinsère depuis la source tous les enregistrements
+postérieurs à cette date. Ce mécanisme garantit qu'aucune donnée
+incomplète de fin de journée ne persiste.
+
+\paragraph{Rafraîchissement mensuel (1~table).}
+\texttt{FactPlan} fait l'objet d'un rafraîchissement complet
+(\textit{truncate + reload}) uniquement le dernier jour de chaque
+mois, les données de planification n'évoluant pas au quotidien.
+
+\paragraph{Normalisation à l'extraction.}
+Les colonnes de jointure (\texttt{Unit}, \texttt{OperatorID},
+\texttt{Location}, \texttt{Destination}, \texttt{Material},
+\texttt{TimeCode}, \texttt{TimeSubCode}) sont systématiquement
+converties en minuscules via la fonction SQL \texttt{LOWER()} dans
+les requêtes d'extraction. Cette normalisation assure la cohérence
+des jointures entre tables de faits et tables de dimensions,
+indépendamment de la casse utilisée dans le système source.
+
+\paragraph{Filtrage métier.}
+Pour la table \texttt{FactEvent}, seuls les enregistrements de la
+flotte de production sont retenus (\texttt{FleetGroupID = 'PROD'}),
+excluant les données de test ou de maintenance hors périmètre
+analytique.
+
+\paragraph{Traitement par lots.}
+Les tables de faits étant volumineuses, le pipeline procède par lots
+de 100\,000~lignes via \texttt{execute\_batch} de la bibliothèque
+\texttt{psycopg2}, avec validation transactionnelle progressive.
+
+La figure~\ref{fig:migration-pipeline} illustre l'architecture
+complète du pipeline de migration :
+
+% ── Figure : Pipeline de migration ────────────────────────────
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\textwidth]{images/Pipeline_de_migration.png}
+\caption{Pipeline de migration quotidien depuis TASIAST\_CUBE vers PostgreSQL}
+\label{fig:migration-pipeline}
+\end{figure}
+
+
+% ══════════════════════════════════════════════════════════════
+%   PARTIE 2 — Validation de l'intégrité après migration
+% ══════════════════════════════════════════════════════════════
+
+\subsection{Validation de l'intégrité après migration}
+
+Après chaque exécution du pipeline, plusieurs mécanismes assurent
+la validité du schéma en étoile dans PostgreSQL~:
+
+\begin{itemize}
+    \item \textbf{Protection référentielle} — lors de la suppression
+          d'enregistrements obsolètes dans les dimensions, le
+          pipeline intercepte les exceptions
+          \texttt{ForeignKeyViolation} de PostgreSQL~: si un
+          enregistrement est encore référencé par une table de faits,
+          la suppression est annulée sans interrompre le processus~;
+
+    \item \textbf{Table \texttt{migration\_log}} — chaque opération
+          est enregistrée dans PostgreSQL avec le nom de la table,
+          le statut (succès ou erreur), le nombre de lignes
+          insérées et supprimées, la durée d'exécution et le message
+          d'erreur éventuel~;
+
+    \item \textbf{Logs rotatifs} — un fichier de log horodaté est
+          généré à chaque exécution, permettant un audit détaillé
+          des opérations~;
+
+    \item \textbf{Rapport email} — un rapport HTML récapitulatif est
+          envoyé automatiquement aux responsables, signalant le
+          statut de chaque table et toute anomalie détectée.
+\end{itemize}
+
+
+
+% Requiert \usepackage{booktabs} dans le préambule
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.8\textwidth]{images/Migration.png}
+    \caption{CM-AI Agent  \texttt{Daily Migration Report}}
+    \label{fig:Migration}
+\end{figure}
+
+
+\section{Conception de la solution}
+
+Cette section présente l'architecture technique du système CM-AI
+Agent, les composants qui le constituent, ainsi que le flux de
+traitement d'une requête utilisateur de bout en bout.
+
+% -----------------------------------------------------------
+\subsection{Architecture globale}
+% -----------------------------------------------------------
+
+Le système CM-AI Agent repose sur une architecture de microservices,
+orchestrée par \textbf{Docker Compose}. Chaque composant est isolé
+dans un conteneur dédié, ce qui facilite le déploiement, la
+maintenance et la scalabilité du système.
+
+La figure~\ref{fig:architecture} présente l'architecture globale du
+système et les interactions entre ses composants.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\textwidth]{images/Architect_finale.excalidraw.png}
+\caption{Architecture globale du système CM-AI Agent}
+\label{fig:architecture}
+\end{figure}
+
+Le système s'articule autour de six composants principaux, décrits
+dans les sous-sections suivantes.
+
+% -----------------------------------------------------------
+\subsection{Description des composants}
+% -----------------------------------------------------------
+
+\paragraph{Orchestrateur (FastAPI).}
+Point d'entrée du système, l'orchestrateur expose une API REST
+développée avec le framework FastAPI. Il reçoit les questions de
+l'utilisateur en langage naturel et coordonne l'ensemble du pipeline
+de traitement~: extraction de l'intention de recherche, récupération
+du contexte métier, génération SQL, validation et exécution. Il
+retourne ensuite la réponse formatée à l'utilisateur.
+
+\paragraph{Service d'embedding (t2v-transformers — BAAI/BGE-M3 ONNX).}
+Ce service assure la vectorisation des questions en langage naturel.
+Il utilise le modèle d'embeddings \texttt{baai-bge-m3} au format
+ONNX, déployé via le module \texttt{t2v-transformers}. Les vecteurs
+denses produits sont utilisés par Weaviate pour la recherche
+sémantique dans la base de connaissance.
+
+\paragraph{Weaviate (base vectorielle — KnowledgeChunk).}
+Weaviate héberge la collection \texttt{KnowledgeChunk} contenant les
+58~documents de la base de connaissance métier. Il assure une
+\textbf{recherche hybride} combinant deux modes complémentaires~:
+\begin{itemize}
+    \item \textbf{Recherche BM25} (lexicale) — scoring par
+          correspondance de tokens, efficace pour les noms exacts de
+          tables, colonnes et KPIs~;
+    \item \textbf{Recherche vectorielle} (sémantique) — basée sur la
+          similarité cosinus entre le vecteur de la question et les
+          vecteurs des documents, capable de retrouver des résultats
+          pertinents même avec une formulation différente.
+\end{itemize}
+Les deux scores sont fusionnés avec un paramètre
+$\alpha = 0{,}5$, pondérant équitablement les deux modes de
+recherche. Les \textit{top-k} documents les plus pertinents sont
+retournés à l'orchestrateur comme contexte pour la génération.
+
+\paragraph{Génération SQL (Ollama).}
+Le modèle LLM, déployé
+localement via le serveur d'inférence \textbf{Ollama} ,
+est responsable de la génération des requêtes SQL. Ce choix d'un LLM
+local garantit la \textbf{confidentialité totale des données}~: aucune
+information opérationnelle ne transite par un service cloud externe.
+Le modèle reçoit un prompt structuré contenant le schéma des tables
+concernées, le contexte métier récupéré et la question de
+l'utilisateur, puis génère une requête SQL en syntaxe PostgreSQL.
+
+\paragraph{Pipeline SQL (7 modules de traitement).}
+Le pipeline SQL constitue le cœur du système de fiabilisation des
+requêtes générées. Il comprend sept modules de traitement~:
+extraction de l'intention de recherche, récupération hybride,
+collecte des tables requises, extraction du schéma, construction du
+prompt, génération SQL et validation. Le mécanisme de validation,
+détaillé dans la sous-section suivante, assure la fiabilité des
+requêtes avant leur exécution.
+
+\paragraph{PostgreSQL }
+L'entrepôt PostgreSQL héberge les données opérationnelles de la mine
+selon le schéma en étoile décrit dans la section~4.2. Il reçoit les
+requêtes SQL validées par le pipeline et retourne les résultats sous
+forme tabulaire (lignes et colonnes), qui sont ensuite formatés en
+réponse JSON pour l'utilisateur.
+
+% -----------------------------------------------------------
+\subsection{Flux de traitement d'une requête}
+% -----------------------------------------------------------
+
+Le traitement d'une question utilisateur suit un flux séquentiel en
+sept étapes~:
+
+\begin{enumerate}
+    \item \textbf{Extraction de l'intention} — le LLM extrait le KPI
+          ou la mesure centrale de la question, en supprimant les
+          modificateurs temporels et les critères de regroupement
+          (fonction \texttt{extract\_search\_intent})~;
+
+    \item \textbf{Récupération du contexte (RAG)} — la question
+          nettoyée est envoyée à Weaviate pour une recherche hybride
+          BM25 + sémantique. Les \textit{top-k} documents les plus
+          pertinents sont récupérés avec leurs métadonnées
+          (\texttt{formula}, \texttt{tables}, \texttt{unit})~;
+
+    \item \textbf{Collecte des tables requises} — à partir des
+          documents récupérés, le système identifie les tables du
+          schéma en étoile nécessaires pour répondre à la question,
+          en appliquant un seuil de pertinence basé sur le score
+          de retrieval ;
+
+    \item \textbf{Extraction du schéma} — le DDL des tables
+          identifiées est extrait dynamiquement depuis PostgreSQL
+          , fournissant au LLM la structure
+          exacte des colonnes et types disponibles~;
+
+    \item \textbf{Construction du prompt et génération} — un prompt
+          structuré est assemblé avec le schéma des tables, le
+          contexte métier, l'historique de conversation et la
+          question. Le LLM génère alors une requête SQL en syntaxe
+          PostgreSQL~;
+
+    \item \textbf{Validation et correction} — la requête SQL générée
+          passe par un système de validation en six étapes (ou un
+          mode de fallback global pour les requêtes complexes),
+          avec correction automatique itérative~;
+
+    \item \textbf{Exécution et formatage} — la requête SQL validée
+          est exécutée sur PostgreSQL, et les résultats sont formatés
+          en réponse JSON retournée à l'utilisateur.
+\end{enumerate}
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.35\textwidth]{images/Pipeline_NL2SQL_complet.png}
+\caption{Pipeline NL2SQL complet: 7 étapes de la question à l'exécution.}
+\label{fig:nl2sql_pipeline}
+\end{figure}
+
+% -----------------------------------------------------------
+\subsection{Système de validation SQL}
+% -----------------------------------------------------------
+
+La fiabilité des requêtes SQL générées par le LLM est assurée par un
+système de validation à deux modes, sélectionné automatiquement en
+fonction de la complexité de la requête.
+
+\paragraph{Mode 1 — Validation cumulative (6 étapes).}
+Ce mode, utilisé par défaut pour les requêtes standards, applique une
+validation progressive en six étapes . Chaque étape
+vérifie un aspect spécifique de la requête (syntaxe, noms de tables,
+noms de colonnes, types, jointures, cohérence sémantique). Si une
+étape échoue, le système tente~:
+\begin{enumerate}
+    \item une \textbf{correction déterministe} — détection
+          automatique des colonnes erronées à partir des messages
+          d'erreur PostgreSQL 
+    \item si la correction déterministe échoue, une
+          \textbf{correction par le LLM} — un prompt de correction
+          est envoyé au modèle avec l'erreur et le schéma, pour
+          obtenir une requête corrigée.
+\end{enumerate}
+Chaque étape dispose de trois tentatives maximum avant de déclarer
+un échec.
+
+\paragraph{Mode 2 — Fallback global.}
+Pour les requêtes complexes (détectées automatiquement par une 
+fonction: sous-requêtes
+imbriquées, CTEs, fonctions de fenêtrage), le système bascule vers
+un mode de validation globale. La requête est validée dans son
+intégralité plutôt qu'étape par étape, avec un maximum de deux
+tentatives de correction par le LLM.
+
+Ce double mécanisme assure un équilibre entre la précision de la
+validation progressive (pour les requêtes simples) et la flexibilité
+de la validation globale (pour les requêtes complexes).
+
+
+
+
+
+
+\section{Technologies utilisées }
+
+\noindent
+Pour mieux refléter la réalité du projet, il est important de distinguer la stack \textbf{infrastructure}, la stack \textbf{backend/IA}, la stack \textbf{frontend} et la stack \textbf{data}.
+
+\newcommand{\techcard}[4]{%
+  \begin{minipage}[t]{0.48\textwidth}
+    \begin{tcolorbox}[
+      width=\textwidth,
+      colback=white,
+      colframe=black!20,
+      boxrule=0.4pt,
+      arc=1.5mm,
+      left=5pt,
+      right=5pt,
+      top=6pt,
+      bottom=6pt,
+      height=4.25cm,
+      valign=center
+    ]
+      \centering
+      \includegraphics[height=#2,keepaspectratio]{#1}\\[0.18cm]
+      {\bfseries #3}\\[0.10cm]
+      \begin{minipage}{0.92\linewidth}
+        \centering\footnotesize #4
+      \end{minipage}
+    \end{tcolorbox}
+  \end{minipage}%
+}
+
+\begin{figure}[H]
+  \centering
+  \techcard{images/tools/fastapi.png}{1.25cm}{FastAPI}
+  {Framework backend principal pour exposer les endpoints d'authentification,
+  d'orchestration NL2SQL et d'exécution sécurisée des requêtes analytiques.}
+  \hfill
+  \techcard{images/tools/ollama.png}{1.25cm}{Ollama}
+  {Moteur LLM on-premise utilisé pour la génération et la correction des
+  requêtes SQL à partir d'un modèle orienté code.}
+
+  \vspace{0.25cm}
+  \techcard{images/tools/redis.png}{1.25cm}{Redis}
+  {Stockage temporaire des OTP et des données de session pour renforcer la
+  réactivité et la sécurité de l'authentification.}
+  \hfill
+  \techcard{images/tools/weaviate.png}{1.25cm}{Weaviate}
+  {Base vectorielle utilisée dans la couche RAG pour indexer les connaissances
+  métier et réaliser la recherche hybride.}
+
+  \vspace{0.25cm}
+  \techcard{images/tools/graphql.png}{1.25cm}{GraphQL}
+  {Interface de requêtage ciblée pour interagir finement avec Weaviate:
+  recherche, inspection, upsert et métadonnées.}
+  \hfill
+  \techcard{images/tools/react.png}{1.25cm}{React}
+  {Framework frontend de l'interface conversationnelle et de visualisation des
+  résultats analytiques pour les utilisateurs métier.}
+
+  \caption{Panorama visuel des principaux outils backend, IA et frontend}
+  \label{fig_panorama_outils}
+\end{figure}
+
+\begin{figure}[H]
+  \centering
+  \techcard{images/tools/postgresql.png}{1.35cm}{PostgreSQL}
+  {Base relationnelle de référence pour l'exécution des requêtes SQL validées
+  et l'exploitation des données opérationnelles.}
+  \hfill
+  \techcard{images/tools/docker.png}{1.35cm}{Docker}
+  {Socle de conteneurisation des services pour isoler les composants et
+  simplifier le déploiement on-premise.}
+
+  \vspace{0.25cm}
+  \techcard{images/tools/nginx.png}{1.20cm}{Nginx}
+  {Serveur web et reverse proxy chargé d'exposer l'interface frontend de manière
+  contrôlée dans l'environnement de déploiement.}
+
+  \caption{Outils de données et d'infrastructure du prototype}
+  \label{fig_docker_nginx}
+\end{figure}
+
+\subsection{Rôle des principaux composants}
+
+\paragraph{Backend API et orchestration :}
+\textbf{FastAPI} expose les endpoints métier (authentification, requêtes NL2SQL, historique, dashboard) et orchestre l'ensemble du pipeline de traitement. Un module API dédié à l'historique des conversations permet de lister, créer, récupérer et supprimer les échanges utilisateur, avec une protection JWT garantissant l'isolation des données par utilisateur.
+
+\paragraph{IA générative et correction SQL :}
+\textbf{Ollama} exécute localement le modèle pour trois tâches : générer la requête SQL initiale, corriger les requêtes invalides lors de la validation, et assister le mode fallback sur les requêtes complexes.
+
+\paragraph{RAG et base vectorielle :}
+\textbf{Weaviate} stocke les documents de la base de connaissance (mesures, exemples SQL, règles métier). La recherche est hybride (lexicale BM25 + sémantique via BGE-M3). \textbf{GraphQL} sert de couche d'accès avancée à Weaviate pour les opérations de search, d'inspection et d'upsert des métadonnées.
+
+\paragraph{Données relationnelles :}
+\textbf{PostgreSQL} héberge les données opérationnelles (schéma en étoile).
+
+\paragraph{Sécurité et authentification :}
+La gestion d'identité combine \textbf{OTP} stocké dans \textbf{Redis}  et \textbf{JWT} signé via \textbf{python-jose}. Un microservice \textit{email-service} gère l'envoi des codes.
+
+\paragraph{Frontend et visualisation :}
+L'interface \textbf{React} avec \textbf{Vite} utilise \textbf{Axios} pour les appels API. Les graphiques sont générés via \textbf{Chart.js} et \textbf{react-chartjs-2}. Une barre latérale permet de gérer les conversations, et le tableau de résultats intègre pagination et choix du nombre de lignes.
+
+\paragraph{Déploiement et qualité :} \textbf{Docker Compose} orchestre les 9 services. \textbf{Nginx} sert l'interface frontend. Les tests frontend utilisent \textbf{Vitest} et \textbf{Testing Library}.
+
+\subsection{Benchmarking des modèles LLM}
+
+\noindent
+Afin de sélectionner le modèle le plus adapté à mon agent conversationnel, j'ai réalisé une phase de benchmarking comparative sur plusieurs modèles de langage. L'objectif était d'évaluer leur capacité à capturer les intentions des questions posées en langage naturel et à générer des requêtes SQL correctes et exploitables dans le contexte minier de Kinross-Tasiast.
+
+\noindent
+Les modèles évalués sont les suivants :
+\begin{itemize}
+    \item \textbf{Gamma 4B} ;
+    \item \textbf{Gamma 26B} ;
+    \item \textbf{Mistral Large 3 (MoE)} ;
+    \item \textbf{DeepSeek Lite Vicode (MoE)}.
+\end{itemize}
+
+\noindent
+Mon protocole de test reposait sur un ensemble de \textbf{20 questions types}, proposées par des experts du domaine minier (ingénieurs, analystes, opérateurs). Pour chaque modèle, j'ai observé et noté :
+\begin{enumerate}
+    \item la capacité à extraire les \textbf{KIPs} (Key Information Points) et mots-clés (dates, noms de colonnes, tables, unités) ;
+    \item la qualité de la \textbf{génération de la requête SQL} ;
+    \item la \textbf{correspondance entre la requête générée et la question posée}.
+\end{enumerate}
+
+\noindent
+Le tableau ci-dessous synthétise les résultats obtenus :
+
+\begin{table}[H]
+\centering
+\renewcommand{\arraystretch}{1}
+\begin{tabular}{|p{3cm}|p{2cm}|p{2.5cm}|p{2.5cm}|p{3cm}|}
+\hline
+\textbf{Modèle} & \textbf{Score (\%)} & \textbf{Extraction des mots-clés} & \textbf{Génération SQL} & \textbf{Observations} \\
+\hline
+Gamma 4B & 52.3 & Faible & Médiocre & Difficulté à capturer les intentions des questions \\
+\hline
+Gamma 26B & 58.7 & Moyenne & Partielle & Amélioration par rapport à 4B, mais encore insuffisant \\
+\hline
+Mistral Large 3 (MoE) & 68.4 & Bonne & Généralisation excessive & MoE présent mais génère des requêtes SQL trop génériques \\
+\hline
+DeepSeek Lite Vicode (MoE) & 73.7 & Très bonne & Précise & MoE mieux optimisé : excellente capture des intentions, SQL bien adapté \\
+\hline
+\end{tabular}
+\caption{Comparaison des modèles LLM lors du benchmarking}
+\label{tab:benchmarking_llm}
+\end{table}
+
+\noindent
+\textbf{Analyse des résultats :}
+
+\noindent
+Les modèles \textbf{Gamma 4B et 26B} ont montré des performances insuffisantes. Leur faiblesse réside principalement dans l'incapacité à capturer correctement les intentions des questions posées. Ils confondent souvent les entités (tables, colonnes) et omettent des filtres temporels essentiels (dates, périodes). 
+
+\noindent
+\textbf{Mistral Large 3 (MoE)} a montré de meilleures capacités d'extraction de mots-clés, grâce notamment à son architecture MoE. Cependant, il souffre d'un problème inverse : une tendance à la généralisation excessive. Il génère des requêtes SQL trop larges qui ne respectent pas toujours les contraintes spécifiques du schéma PostgreSQL du projet.
+
+\noindent
+\textbf{DeepSeek Lite Vicode} partage également une architecture \textbf{MoE (Mixture of Experts)}. Mais contrairement à Mistral, son mécanisme d'experts est mieux calibré pour mon domaine. Il a démontré une capacité supérieure à capturer les intentions de manière très précise, à extraire correctement les KIPs, et à générer des requêtes SQL bien structurées. C'est donc un avantage décisif : là où Mistral généralise trop, DeepSeek reste précis et contextuel.
+
+\noindent
+J'ai retenu DeepSeek avant tout pour sa \textbf{qualité d'interprétation sémantique} et son architecture MoE mieux adaptée à mon cas d'usage, après de nombreux tests et ajustements méthodologiques.
+
+\noindent
+En conclusion, ce benchmark m'a permis de valider le choix de \textbf{DeepSeek Lite Vicode (MoE)} comme modèle de base pour mon agent conversationnel, garantissant ainsi une meilleure fiabilité des réponses et une expérience utilisateur optimisée.
+
+
+
+\section{Métriques d'évaluation et critères de succès}
+
+\noindent
+Pour mesurer objectivement la performance du système CM-AI Agent, 
+j'ai défini un cadre d'évaluation structuré autour de deux 
+points de contrôle positionnés dans le pipeline de traitement. 
+Le premier mesure la précision de récupération du contexte 
+(\textit{retrieval accuracy}), et le second mesure la qualité 
+de la réponse générée par le LLM (\textit{LLM response quality}), 
+comme illustré dans la Figure~\ref{fig:rag_eval}.
+
+\begin{figure}[h]
+    \centering
+    \includegraphics[width=\textwidth]{images/rag_eval_architecture.png}
+    \caption{Architecture d'évaluation du pipeline CM-AI Agent }
+    \label{fig:rag_eval}
+\end{figure}
+
+%----------------------------------------------------------
+\subsection{Qualite du modele LLM}
+
+\noindent
+Le second point de contrôle évalue la qualité des réponses 
+générées par le LLM via une validation \textbf{Human-in-the-Loop} : 
+un administrateur examine chaque requête SQL générée dans 
+la page Admin et la valide manuellement.
+
+\subsubsection{Métriques de volume}
+
+\paragraph{Total des requêtes.}
+Nombre total de questions soumises par les utilisateurs 
+sur la période d'évaluation.
+\[
+N_{\text{total}} = N_{\text{correct}} + N_{\text{incorrect}} 
+                 + N_{\text{pending}}
+\]
+
+\paragraph{Requêtes en attente de validation.}
+Nombre de réponses non encore évaluées par l'administrateur.
+\[
+N_{\text{pending}} = 
+\left|\left\{ r \in \mathcal{R} \mid 
+\text{statut}(r) = \texttt{"pending"} \right\}\right|
+\]
+
+\paragraph{Requêtes correctes.}
+Nombre de réponses validées manuellement comme correctes.
+\[
+N_{\text{correct}} = 
+\left|\left\{ r \in \mathcal{R} \mid 
+\text{statut}(r) = \texttt{"correct"} \right\}\right|
+\]
+
+\paragraph{Requêtes incorrectes.}
+Nombre de réponses rejetées par l'administrateur.
+\[
+N_{\text{incorrect}} = 
+\left|\left\{ r \in \mathcal{R} \mid 
+\text{statut}(r) = \texttt{"incorrect"} \right\}\right|
+\]
+
+\subsubsection{Métriques de qualité}
+
+\paragraph{Précision.}
+Proportion de requêtes SQL correctement générées parmi 
+toutes les requêtes validées manuellement.
+\[
+\text{Précision} = \frac{N_{\text{correct}}}
+{N_{\text{correct}} + N_{\text{incorrect}}} \times 100
+\]
+
+\paragraph{Requêtes avec résultats.}
+Nombre de requêtes dont le SQL a retourné au moins une ligne.
+\[
+N_{\text{avec résultats}} = 
+\left|\left\{ r \in \mathcal{R} \mid 
+\text{SQL exécuté} \wedge \text{nb\_lignes}(r) > 0 
+\right\}\right|
+\]
+
+\paragraph{Résultats vides.}
+Nombre de requêtes dont le SQL n'a retourné aucune ligne.
+\[
+N_{\text{vide}} = 
+\left|\left\{ r \in \mathcal{R} \mid 
+\text{SQL exécuté} \wedge \text{nb\_lignes}(r) = 0 
+\right\}\right|
+\]
+
+\paragraph{Erreurs pipeline.}
+Nombre de requêtes ayant échoué dans le pipeline.
+\[
+N_{\text{erreur}} = 
+\left|\left\{ r \in \mathcal{R} \mid 
+\text{statut}(r) = \texttt{"erreur\_pipeline"} 
+\right\}\right|
+\]
+
+\subsubsection{Métriques de performance technique}
+
+\paragraph{Latence moyenne de réponse.}
+Temps moyen de traitement complet d'une requête en secondes.
+\[
+\bar{L} = \frac{1}{N_{\text{total}}} \sum_{i=1}^{N_{\text{total}}} 
+          \frac{l_i}{1000}
+\]
+\noindent où $l_i$ est la latence de la requête $i$ 
+en millisecondes.
+
+\subsubsection{Métriques d'usage}
+
+\paragraph{Questions uniques.}
+Nombre de questions distinctes posées après normalisation.
+\[
+N_{\text{uniques}} = 
+\left|\left\{ \text{normaliser}(q) \mid 
+q \in \mathcal{Q} \right\}\right|
+\]
+
+\paragraph{Questions répétées.}
+Nombre de questions posées plusieurs fois.
+\[
+N_{\text{répétées}} = N_{\text{total}} - N_{\text{uniques}}
+\]
+
+%----------------------------------------------------------
+\subsection{Récapitulatif des métriques}
+
+\begin{table}[h]
+\centering
+\renewcommand{\arraystretch}{1.4}
+\begin{tabular}{|l|l|l|l|}
+\hline
+\textbf{Catégorie} & \textbf{Métrique} & \textbf{Formule} 
+& \textbf{Échelle} \\
+\hline
+\multirow{2}{*}{Volume}
+& Total requêtes   
+& $N_{\text{correct}} + N_{\text{incorrect}} + N_{\text{pending}}$ 
+& Entier \\
+\cline{2-4}
+& En attente       
+& $|\{r \mid \text{statut}=\texttt{pending}\}|$ 
+& Entier \\
+\hline
+\multirow{3}{*}{Qualité}
+& Précision        
+& $\frac{N_{\text{correct}}}{N_{\text{correct}}+N_{\text{incorrect}}} \times 100$ 
+& 0 -- 100\% \\
+\cline{2-4}
+& Taux vide        
+& $\frac{N_{\text{vide}}}{N_{\text{total}}} \times 100$ 
+& 0 -- 100\% \\
+\cline{2-4}
+& Taux d'erreurs   
+& $\frac{N_{\text{erreur}}}{N_{\text{total}}} \times 100$ 
+& 0 -- 100\% \\
+\hline
+\multirow{1}{*}{Performance}
+& Latence moyenne  
+& $\frac{1}{N}\sum \frac{l_i}{1000}$ 
+& secondes \\
+\hline
+\multirow{2}{*}{Usage}
+& Questions uniques 
+& $|\{\text{normaliser}(q) \mid q \in \mathcal{Q}\}|$ 
+& Entier \\
+\cline{2-4}
+& Questions répétées 
+& $N_{\text{total}} - N_{\text{uniques}}$ 
+& Entier \\
+\hline
+\end{tabular}
+\caption{Récapitulatif des métriques d'évaluation implémentées dans CM-AI Agent}
+\label{tab:metriques_recap}
+\end{table}
+
+\section{Conclusion}
+
+\noindent Ce chapitre a présenté la méthodologie et la conception du système CM-AI Agent. J'ai détaillé la démarche itérative suivie, les données utilisées avec leurs schémas en étoile, ainsi que la base de connaissance métier de 103 documents construite par ingénierie inverse. Les mécanismes de migration automatisée et de validation de l'intégrité des données ont été décrits. L'architecture globale repose sur six composants principaux orchestrés par Docker Compose, avec un pipeline de traitement en sept étapes et un système de validation SQL à deux modes. Les choix technologiques ont été justifiés, et des métriques d'évaluation ont été définies pour mesurer objectivement la performance du système. Le chapitre suivant présente la réalisation concrète et les résultats obtenus.

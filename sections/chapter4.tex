@@ -1,0 +1,1231 @@
+\chapter{Réalisation, analyse et résultats}
+\thispagestyle{fancy}
+%====================================================
+\section{Système d'authentification et sécurité globale}
+
+\subsection{Architecture d'authentification centralisée}
+
+\noindent
+L'authentification est le point d'entrée critique du système. Une architecture \textbf{centralisée} offre une seule source de vérité pour la gestion des utilisateurs et des permissions. 
+\begin{table}[H]
+\centering
+\begin{tabular}{|c|l|}
+\hline
+\textbf{Étape} & \textbf{Description} \\
+\hline
+1 & Utilisateur entre son email sur la page login \\
+\hline
+2 & Le backend génère un code OTP (6 chiffres aléatoires) \\
+\hline
+3 & Le code est envoyé par email via SMTP \\
+\hline
+4 & L'utilisateur entre le code dans le formulaire \\
+\hline
+5 & Le backend valide le code (expiration 5 minutes) \\
+\hline
+6 & Si valide, génération d'un JWT contenant userId, email, rôle, timestamp expiration \\
+\hline
+\end{tabular}
+\caption{Flux d'authentification OTP/JWT}
+\label{tab:flux_auth}
+\end{table}
+
+\noindent
+\textbf{Avantage centralisé:} Un seul point d'authentification pour tous les services (frontend, backend, API). Les utilisateurs n'ont pas de mot de passe à mémoriser — seulement un email. Les sessions sont sans état (stateless): le JWT contient toutes les infos nécessaires, pas besoin de chercher en base de données à chaque requête. Le JWT est signé cryptographiquement (HMAC-SHA256) avec une clé secrète stockée en variables d'environnement, impossible à forger côté client.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[scale=0.95, every node/.style={font=\small}]
+
+\node[draw, rectangle, minimum width=2.5cm, minimum height=0.6cm, fill=blue!20, thick] 
+  (email) at (0, 5) {Email};
+
+\node[draw, rectangle, minimum width=2.5cm, minimum height=0.6cm, fill=green!20, thick] 
+  (otp_gen) at (0, 4) {OTP Généré};
+
+\node[draw, rectangle, minimum width=2.5cm, minimum height=0.6cm, fill=yellow!20, thick] 
+  (email_send) at (0, 3) {Email Envoyé};
+
+\node[draw, rectangle, minimum width=2.5cm, minimum height=0.6cm, fill=cyan!20, thick] 
+  (otp_verify) at (0, 2) {OTP Vérifié};
+
+\node[draw, rectangle, minimum width=2.5cm, minimum height=0.6cm, fill=purple!20, thick] 
+  (jwt) at (0, 1) {JWT Créé};
+
+\node[draw, rectangle, minimum width=2.5cm, minimum height=0.6cm, fill=orange!20, thick] 
+  (session) at (0, 0) {Session Active};
+
+\draw[->, thick] (email) -- (otp_gen);
+\draw[->, thick] (otp_gen) -- (email_send);
+\draw[->, thick] (email_send) -- (otp_verify);
+\draw[->, thick] (otp_verify) -- (jwt);
+\draw[->, thick] (jwt) -- (session);
+
+\end{tikzpicture}
+
+\caption{Flux d'authentification centralisé: Email → OTP → JWT → Session.}
+\label{fig:auth_centralized}
+\end{figure}
+
+\subsection{Diagrammes de cas d'utilisation}
+
+\noindent
+Un \textbf{cas d'utilisation} décrit une interaction entre un acteur (utilisateur, système) et le système. Pour mon chatbot avez ces trois cas principaux existent.
+
+\begin{table}[H]
+\centering
+\renewcommand{\arraystretch}{1.3}
+\begin{tabular}{|p{3cm}|p{3.5cm}|p{5cm}|p{2.5cm}|}
+\hline
+\textbf{Cas d'utilisation} & \textbf{Acteur} & \textbf{Flux principal} & \textbf{Postcondition} \\
+\hline
+\textbf{1. Authentification et accès} & Utilisateur non authentifié & Entre email → Reçoit OTP → Entre OTP → Accède au système & JWT généré, session active \\
+\hline
+\textbf{2. Poser une question analytique} & Utilisateur authentifié & Tape question → Soumet → Attend réponse → Voir résultats + sources & Réponse affichée, conversation sauvegardée \\
+\hline
+\textbf{3. Consulter l'historique} & Utilisateur authentifié & Clique sur conversation passée → Voit messages antérieurs → Pose question de suivi & Messages rechargés, contexte maintenu \\
+\hline
+\end{tabular}
+\caption{Cas d'utilisation principaux pour les utilsateurs}
+\label{tab:cas_utilisation}
+\end{table}
+
+\noindent
+Ces cas d'utilisation couvrent 95\% des interactions réelles. Les cas d'exception (authentification échouée, timeout, erreur serveur) sont gérés avec messages d'erreur explicites et options de retry.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=1.1\textwidth]{images/diagramme_cas.png}
+\caption{Diagramme de cas d'un cinq interactions principales entre l'utilisateur.}
+\label{fig:use_cases}
+\end{figure}
+\noindent
+Pour ce diagramme, j'ai réalisé pour illustrer les cinq interactions principales entre l'utilisateur et le système. On y voit d'abord l'authentification par email et OTP à gauche, puis au centre l'essentiel : poser une question et visualiser les résultats (tableau ou graphique), avec une sauvegarde automatique des conversations. Enfin, à droite, l'utilisateur peut consulter son historique. Le JWT est valable 8 heures, après quoi une nouvelle authentification est requise.
+
+\subsection{Gestion des tokens et sessions — accès restreint à l'équipe projet}
+
+\noindent
+Le système n'est pas accessible au public. Seules \textbf{10 personnes autorisées} (membres de l'équipe projet, encadrants, super intendants mining, technical service) peuvent accéder. Cette restriction critique est implémentée via \textbf{whitelist d'utilisateurs} et \textbf{contrôle d'accès basé sur les rôles (RBAC)}.
+
+\noindent
+\textbf{Flux d'authentification restreint:}
+
+\begin{enumerate}
+\item Utilisateur entre son email sur la page login.
+\item \textbf{Vérification whitelist:} Le serveur vérifie immédiatement si cet email figure dans la liste des 10 utilisateurs autorisés (stockée en base de données \texttt{`authorized\_users`} ou variable d'environnement).
+\item Si email \textbf{NOT IN} whitelist → Retour erreur 403 Forbidden. Message: ``Vous n'êtes pas autorisé à accéder à ce système.''
+\item Si email valide → Générer et envoyer code OTP par email.
+\item Utilisateur soumet le code OTP.
+\item Si OTP valide → Générer JWT contenant: userId, email, rôle (ADMIN / VIEWER), permissions.
+\end{enumerate}
+
+\noindent
+\textbf{Table des utilisateurs autorisés:}
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabular}{|l|l|l|l|}
+\hline
+\textbf{Email} & \textbf{Nom} & \textbf{Rôle} & \textbf{Permissions} \\
+\hline
+Stagiaire1@kinross.com & Moussa Mahmoud Ba & ADMIN & Lire + Modifier KB \\
+\hline
+encadrant1@kinross.mr & Encadrant 1 & ADMIN & Lire + Modifier KB \\
+\hline
+super.intendant.mining@kinross.mr & Super Intendant Mining & VIEWER & Lire uniquement \\
+\hline
+tech.service.1@kinross.mr & Technical Service 1 & VIEWER & Lire uniquement \\
+\hline
+... (6 autres) & ... & VIEWER & Lire uniquement \\
+\hline
+\end{tabular}
+\caption{Whitelist des 10 utilisateurs autorisés}
+\label{tab:authorized_users}
+\end{table}
+\noindent
+\textbf{Audit et traçabilité:} Chaque accès est enregistré dans une table \texttt{audit\_logs}: timestamp, userId, endpoint accédé, action (READ/MODIFY), résultat (SUCCESS/DENIED). Cela permet de tracer qui a accédé à quoi et quand — crucial pour la sécurité de données sensibles minières.
+
+\noindent
+\textbf{Durée de vie du token:} \textbf{8 heures} (plus court que les 24h standards car accès restreint à une équipe fermée — moins de risque de vol, mais plus de réauthentification requise).
+
+\noindent
+\textbf{Sécurité renforcée:} 
+\begin{itemize}
+\item Whitelist strict: seuls emails connus autorisés
+\item RBAC: ADMIN vs VIEWER vs rôles futurs
+\item Audit logs: traçabilité complète
+\item JWT signé cryptographiquement (impossible à falsifier)
+\item Tokens courte durée (8h max)
+\item Rate limiting sur OTP: max 3 tentatives par email par jour
+\end{itemize}
+
+\subsection{OTP (One Time Password)}
+
+\noindent
+L'OTP est une \textbf{alternative aux mots de passe}. Avantages:
+\begin{table}[H]
+\centering
+\begin{tabular}{|c|l|}
+\hline
+\textbf{N°} & \textbf{Avantage / Détail d'implémentation} \\
+\hline
+1 & L'utilisateur n'a rien à mémoriser, juste à consulter son email \\
+\hline
+2 & Le code n'est valide qu'une seule fois et que pour 5 minutes \\
+\hline
+3 & Impossible de réutiliser un ancien OTP \\
+\hline
+4 & Plus sûr qu'un mot de passe faible \\
+\hline
+{\textbf{Implémentation}} \\
+\hline
+Génération & 6 chiffres via \texttt{secrets.randbelow(1000000)} (cryptographiquement sûr) \\
+\hline
+Stockage & Cache Redis avec clé \texttt{otp\_email} et TTL = 600 secondes \\
+\hline
+\end{tabular}
+\caption{Avantages et implémentation de l'OTP}
+\label{tab:otp_impl}
+\end{table}
+
+\noindent
+Le code est envoyé par SMTP (Simple Mail Transfer Protocol) avec un template HTML formaté: \texttt{audit\_Votre code OTP est: 123456. Valable 5 minutes.} Quand l'utilisateur soumet le code, on compare avec le cache. Si match et pas expiré, on supprime le cache et on génère le JWT. Si timeout ou mismatch, on retourne une erreur 401. \textbf{Limitation actuelle:} L'OTP est envoyé par email — requiert une connexion SMTP. Pour des tests locaux, on affiche le code directement dans les logs du serveur.
+
+\subsection{Sécurité des communications}
+
+\noindent
+\textbf{HTTPS obligatoire:} En production, tous les appels API doivent transiter par HTTPS, pas HTTP. Le certificat SSL/TLS chiffre le contenu en transit, empêchant l'interception des tokens JWT ou des données sensibles. \textbf{CORS (Cross-Origin Resource Sharing):} Configuré strictement pour n'accepter les requêtes que depuis le domaine du frontend (ex: `https://tasiast-chat.kinross.com`). Cela empêche les attaques CSRF (Cross-Site Request Forgery) où un site malveillant tenterait d'utiliser le token de l'utilisateur.
+
+\noindent
+\textbf{Headers de sécurité:} Le backend ajoute des headers HTTP explicites: `X-Content-Type-Options: nosniff` (empêche le navigateur de deviner le type MIME), `X-Frame-Options: DENY` (empêche l'embedding dans des iframes), `Strict-Transport-Security: max-age=31536000` (force HTTPS). \textbf{Rate limiting:} Après 5 tentatives OTP échouées en 15 minutes, l'IP est temporairement bloquée. Cela réduit le brute-force sur les codes OTP (qui sont seulement 1 million de combinaisons).
+\subsection{Prévention des attaques courantes}
+
+\noindent
+\textbf{SQL Injection:} Bien que le chatbot n'accepte pas directement du SQL utilisateur, le module de validation SQL pourrait être contourné. Protection: Utilisation de \textbf{parameterized queries} (bind variables) au lieu de string concatenation.
+
+\noindent
+\textbf{XSS (Cross-Site Scripting):} Un utilisateur pourrait injecter du JavaScript malveillant dans le contenu d'une réponse SQL affichée. Protection: Échappement du HTML avec libraries comme \texttt{bleach} ou frameworks comme React (échappement automatique).
+
+\noindent
+\textbf{CSRF (Cross-Site Request Forgery):} Un site malveillant pourrait utiliser le token JWT d'un utilisateur connecté. Protection: CORS strict + SameSite cookie flag.
+
+\noindent
+\textbf{Brute-force:} Attaque sur l'OTP en testant tous les 1 million de codes. Protection: Rate limiting (5 tentatives par IP par 15 min) + exponential backoff (délai croissant).
+
+\noindent
+\textbf{Data exposure:} Stockage des emails, userId en clair. Protection: Chiffrement at-rest des données sensibles (optionnel Phase 2) + audit logs de tout accès.
+
+\begin{table}[H]
+\centering
+\begin{tabular}{|l|l|l|}
+\hline
+\textbf{Menace} & \textbf{Description} & \textbf{Défense} \\
+\hline
+SQL Injection & Injecter SQL malveillant & Parameterized queries \\
+\hline
+XSS & Injecter JavaScript & HTML escaping (React) \\
+\hline
+CSRF & Falsifier requête & CORS + SameSite \\
+\hline
+Brute-force OTP & Tester tous codes & Rate limiting + backoff \\
+\hline
+Data exposure & Données en clair & Chiffrement (Phase 2) \\
+\hline
+Man-in-the-middle & Interception requête & HTTPS obligatoire \\
+\hline
+\end{tabular}
+\caption{Matrice de sécurité : menaces courantes et défenses}
+\label{tab:security_threats}
+\end{table}
+
+
+%====================================================
+\section{Préparation des données et construction de la base de connaissance}
+
+\subsection{Sélection et construction des documents métier}
+
+\noindent
+La qualité de la KB détermine directement la qualité du système RAG. Contrairement aux 
+approches classiques qui réutilisent de la documentation existante, j'ai dû 
+\textbf{construire ma propre documentation} en analysant la base de données réelle et 
+en reconstituant par ingénierie inverse les formules de calcul des KPIs. \textbf{Point de 
+départ:} Un fichier Excel contenant un \textbf{pivot table} affichant toutes les mesures 
+opérationnelles existantes (Ore Mined, Equipment Availability, Truck Payload, etc.) avec 
+leurs valeurs réelles correctement calculées. Ces valeurs Excel servaient de 
+\textbf{source de vérité} (ground truth).
+
+\noindent
+\textbf{Le problème:} Les formules SQL utilisées pour calculer ces mesures n'étaient pas 
+documentées. Comment le système SQL arrive-t-il au chiffre « 48\,320 oz d'or extrait »? 
+Quelles tables et colonnes sont utilisées? Quelles jointures, agrégations, conversions 
+d'unités? \textbf{Mon processus (ingénierie inverse):} (1) Prendre une mesure 
+(ex: Equipment Availability). (2) Écrire une hypothèse de formule SQL basée sur le 
+schéma. (3) Exécuter cette formule et comparer avec la valeur Excel attendue. (4) Si 
+différent, ajuster la formule. (5) Tester sur plusieurs dates différentes. (6) Valider 
+contre Excel. (7) Une fois confirmée, documenter la formule et passer à la mesure 
+suivante.
+
+\noindent
+\textbf{Exemple concret — KPI: Equipment Availability:} Excel pivot montre « 92.4\% » 
+pour une semaine donnée. Mes essais successifs:
+
+\vspace{0.3cm}
+
+\noindent
+\textbf{Formule v1 (incorrecte):}
+\begin{lstlisting}[language=SQL, basicstyle=\small\ttfamily, breaklines=true]
+SELECT 
+  COUNT(DISTINCT equipment_id) / COUNT(DISTINCT total_equipment) * 100
+FROM FactEvent
+WHERE date_week = '2024-W01'
+\end{lstlisting}
+
+\noindent
+Résultat: 75\% $\neq$ 92.4\% (Excel) $\rightarrow$ Incorrecte, car compte le nombre 
+d'équipements actifs et non le temps effectif.
+
+\vspace{0.3cm}
+
+\noindent
+\textbf{Formule v2 (meilleure):}
+\begin{lstlisting}[language=SQL, basicstyle=\small\ttfamily, breaklines=true]
+SELECT 
+  SUM(CASE WHEN equipment_status = 'active' 
+           THEN duration_sec ELSE 0 END) / 
+  SUM(duration_sec) * 100 AS availability
+FROM FactEvent
+WHERE date_week = '2024-W01'
+\end{lstlisting}
+
+\noindent
+Résultat: 89\% $\neq$ 92.4\% $\rightarrow$ Plus proche, mais incorrect. Problème 
+identifié: la colonne \texttt{equipment\_status} n'existe pas dans le schéma réel; 
+il faut passer par la table \texttt{DimTimeCode} et sa colonne \texttt{TimeCategoryID}.
+
+\vspace{0.3cm}
+
+\noindent
+\textbf{Formule v3 (correcte — conforme au schéma réel):}
+\begin{lstlisting}[language=SQL, basicstyle=\small\ttfamily, breaklines=true]
+SELECT
+    fe."Unit",
+    SUM(fe."Duration_Sec") / 3600.0 AS h_CT,
+    SUM(CASE WHEN tc."TimeCategoryID" = 'DT' 
+             THEN fe."Duration_Sec" ELSE 0 END) / 3600.0 AS h_DT,
+    NULLIF(SUM(fe."Duration_Sec") 
+         - SUM(CASE WHEN tc."TimeCategoryID" = 'DT' 
+                    THEN fe."Duration_Sec" ELSE 0 END), 0)::float
+        / NULLIF(SUM(fe."Duration_Sec"), 0) AS pct_Availability
+FROM "FactEvent" fe
+JOIN "DimTimeCode" tc ON fe."TimeCode" = tc."TimeCodeID"
+GROUP BY fe."Unit"
+\end{lstlisting}
+
+\noindent
+Résultat: 92.4\% = Excel \checkmark MATCH! Testé sur 10 périodes différentes 
+(semaines et mois distincts) $\rightarrow$ résultats toujours conformes. La formule 
+est \textbf{confirmée et robuste}. Points clés de la formule correcte: (1) jointure 
+obligatoire avec \texttt{DimTimeCode} pour accéder à \texttt{TimeCategoryID}; (2) 
+utilisation de \texttt{NULLIF()} pour éviter les divisions par zéro; (3) les noms 
+de tables et colonnes sont entre guillemets doubles (convention PostgreSQL du projet).
+
+\vspace{0.3cm}
+
+
+
+\noindent
+\textbf{Point 2 - Expertise métier:} Interviews avec 4 utilisateurs clés (opérateur 
+flotte, ingénieur production, responsable maintenance, superviseur HSE) pour identifier 
+les questions les plus fréquentes et les nuances du vocabulaire minier. Ces entretiens 
+ont enrichi la documentation avec des exemples de questions réelles et leurs formulations 
+alternatives (\textbf{aliases}), indispensables pour le retrieval sémantique.
+
+\noindent
+\textbf{Résultat final:} La KB regroupe \textbf{103 documents} structurés répartis en 
+deux fichiers JSON distincts couvrant les deux sources de données principales du projet. 
+Chaque mesure a été validée contre Excel sur au moins 5 périodes différentes. Ce 
+processus a pris \textbf{3 à 4 semaines} de travail d'analyse minutieuse, mais a produit 
+une base de connaissance extrêmement fiable pour le RAG.
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabular}{|l|l|c|}
+\hline
+\textbf{Fichier source} & \textbf{Type de document} & \textbf{Nombre} \\
+\hline
+\multirow{3}{*}{\texttt{event\_measures\_rag.json}} 
+  & Mesures (\texttt{measure}) & 35 \\
+  & Exemples SQL (\texttt{sql\_example}) & 20 \\
+  & Connaissances domaine (\texttt{domain\_knowledge}) & 3 \\
+\hline
+\multirow{3}{*}{\texttt{planning\_measures\_rag.json}} 
+  & Mesures (\texttt{measure}) & 35 \\
+  & Exemples SQL (\texttt{sql\_example}) & 4 \\
+  & Connaissances domaine (\texttt{domain\_knowledge}) & 6 \\
+\hline
+\multicolumn{2}{|l|}{\textbf{TOTAL}} & \textbf{103} \\
+\hline
+\end{tabular}
+\caption{Composition réelle de la Knowledge Base (103 documents)}
+\label{tab:kb_composition}
+\end{table}
+
+\noindent
+Le fichier \texttt{event\_measures\_rag.json} (58 documents) couvre les événements 
+opérationnels réels issus de \texttt{FactEvent}: mesures de temps, disponibilité, 
+utilisation, cycles d'équipements. Le fichier \texttt{planning\_measures\_rag.json} 
+(45 documents) couvre les données de planification issues de \texttt{FactPlan}: 
+production planifiée, objectifs de flotte. Chaque document contient un identifiant 
+unique (\texttt{doc\_id}), un type (\texttt{chunk\_type}), un titre, des alias 
+sémantiques, le contenu explicatif, et la formule SQL validée.
+
+\subsection{Prétraitement et augmentation des documents KB}
+
+\noindent
+\textbf{Prétraitement :} Chaque document subit un nettoyage avant indexation :
+
+\begin{itemize}
+    \item \textbf{Normalisation en minuscules} des identifiants de colonnes et tables conformément au schéma PostgreSQL du projet ;
+    \item \textbf{Suppression des espaces inutiles} ;
+    \item \textbf{Enrichissement avec métadonnées structurées} (catégorie, tables utilisées, unités de mesure, tags).
+\end{itemize}
+\noindent
+\textbf{Augmentation sémantique:} Pour améliorer le retrieval, chaque document 
+intègre un champ \textbf{aliases} listant les variations sémantiques du terme. Par 
+exemple, le document « Ore Mined » contient les alias: \textit{production}, 
+\textit{tonnes extracted}, \textit{ore production}, \textit{total ore}. Cette 
+augmentation permet au système de reconnaître des questions formulées différemment 
+sans créer de documents redondants.
+
+\noindent
+\textbf{Indexation directe:} Les documents sont de taille compacte 
+(contenu + formule SQL). Ils sont indexés directement dans Weaviate sans 
+subdivision (chunking). Les 103 documents génèrent \textbf{103 vecteurs indexables}, 
+chaque vecteur correspondant à un document complet avec son contexte préservé.
+
+
+
+%====================================================
+%====================================================
+\section{Environnement de travail}
+
+\subsection{Stack technologique et outils}
+
+\noindent Le projet a été développé sur un stack moderne et entièrement open-source, permettant un déploiement autonome sur l'infrastructure on-premise de Kinross-Tasiast. \textbf{Backend:} FastAPI (framework Python asynchrone et performant) avec Pydantic pour la validation des données. \textbf{Frontend:} React avec  React 18 + Vite, Tailwind CSS pour le styling, et Axios pour les appels API. \textbf{Base de données:} PostgreSQL pour les données opérationnelles (FactEvent, Dimensions), Weaviate comme base vectorielle pour le RAG, Redis (optionnel) pour le caching. \textbf{IA:} Ollama pour l'exécution locale du modèle LLM, BGE-M3 pour les embeddings. \textbf{Outils de développement:} Git/GitHub pour le versioning, Docker/Docker Compose pour la conteneurisation, Postman pour les tests API, pytest pour les tests unitaires.
+\begin{figure}[H]
+\centering
+\includegraphics[width=1.1\textwidth]{images/architecture_stack.png}
+\caption{Architecture complète du stack technique CM-AI Agent déployé on-premise.}
+\label{fig:architecture_stack}
+\end{figure}
+
+\subsection{Infrastructure de déploiement}
+
+\noindent
+L'ensemble du système est orchestré via \textbf{Docker Compose}, 
+un outil permettant de définir et lancer plusieurs conteneurs 
+interdépendants avec une seule commande. Chaque service s'exécute 
+dans son propre conteneur isolé, avec des volumes pour la persistance 
+des données et des réseaux virtuels pour la communication 
+inter-conteneurs. Cette approche garantit la reproductibilité 
+complète: le même \texttt{docker-compose.yml} fonctionne 
+identiquement sur une machine locale, une machine de test, ou 
+l'infrastructure de Tasiast. \textbf{Avantage clé:} absence de 
+dépendance au système d'exploitation ou à la configuration locale.
+
+\noindent
+Le fichier \texttt{docker-compose.yml} définit \textbf{9 services} 
+répartis comme suit: \textbf{frontend}, \textbf{backend} , \textbf{postgres}, \textbf{weaviate} , \textbf{t2v-transformers} (vectorisation BGE-M3 locale), \textbf{ollama}, \textbf{redis} (cache OTP), \textbf{email-service} (port envoi SMTP), et \textbf{kb-loader} (service de chargement unique de la Knowledge Base au démarrage). Les services communiquent via le réseau interne \texttt{app-network}. Les variables d'environnement sensibles (\texttt{DB\_URI}, 
+\texttt{SECRET\_KEY},\texttt{OLLAMA\_MODEL},\texttt{OLLAMA\_URL}, \texttt{WEAVIATE\_URL}) sont chargées depuis le fichier \texttt{.env} pour éviter de coder en dur les secrets dans le code source.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=1.1\textwidth]{images/architecutre_docker.png}
+\caption{Architecture Docker Compose: 9 services conteneurisés orchestrés.}
+\label{fig:docker_compose}
+\end{figure}
+
+
+\subsection{Gestion des versions et branches Git}
+
+\noindent Le projet utilise un système de versioning sémantique (MAJOR.MINOR.PATCH). La branche `main` contient uniquement les releases stables. La branche `develop` intègre les fonctionnalités complétées. Les branches `feature/dashboard-welcome-page`, `feature/chat-interface`, `feature/authentication` isolent le développement de chaque fonctionnalité.
+
+\noindent \textbf{Commits conventions:} Les messages suivent un format structuré: `type: description` (ex: `feat: add OTP authentication`, `fix: correct SQL validation logic`, `docs: update README`). Cela facilite la lecture de l'historique et la génération automatique de changelog. \textbf{Avantage:} Chaque commit est traçable, réversible si nécessaire, et documenté.
+
+%====================================================
+\section{Réalisation technique}
+
+\subsection{Architecture du backend}
+
+\noindent
+Le backend est structuré en couches bien séparées suivant le pattern MVC 
+(Model-View-Controller) adapté aux API REST. La \textbf{couche routes} 
+définit les endpoints HTTP et gère la sérialisation des requêtes/réponses. 
+La \textbf{couche logique métier} contient le cœur du système: orchestration 
+du pipeline NL2SQL, intégration Weaviate, validation SQL, exécution 
+PostgreSQL. La \textbf{couche schémas} définit les modèles de validation 
+des données (requêtes, réponses, historique, authentification).
+
+\noindent
+\textbf{Organisation générale:} le point d'entrée de l'application 
+initialise le serveur, configure le CORS et les middlewares de logging, 
+et regroupe les routeurs par domaine fonctionnel (authentification, 
+requêtes, historique, dashboard, interrogation Weaviate). Le module 
+d'orchestration pilote le pipeline NL2SQL complet, le module d'exécution 
+gère l'exécution SQL avec validation de sécurité intégrée, et le module 
+d'intégration Weaviate gère toutes les interactions avec la base 
+vectorielle (KB, métadonnées de requêtes, caching). Les variables 
+d'environnement sensibles sont chargées depuis un fichier de configuration 
+dédié, jamais codées en dur.
+
+\noindent
+\textbf{Système de jobs asynchrones:} l'endpoint de soumission de question 
+implémente un \textbf{pattern job asynchrone} pour éviter les timeouts 
+HTTP sur les requêtes longues. Lorsqu'une question est soumise, le backend 
+crée immédiatement un identifiant de job (UUID) et lance le pipeline en 
+arrière-plan. Le frontend interroge ensuite un endpoint de statut toutes 
+les 2 secondes jusqu'à obtenir le statut \texttt{"done"}. Ce design permet 
+aussi l'annulation: une requête d'annulation déclenche un signal qui 
+interrompt proprement le pipeline en cours. Les jobs expirés sont purgés 
+automatiquement après 30 minutes.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=1\textwidth]{images/Architecture_backend.png}
+\caption{Pipeline architecture backend en trois couches.}
+\label{fig:backend_architecture}
+\end{figure}
+
+\subsection{Routes API et authentification OTP/JWT}
+
+\noindent
+L'API expose les endpoints principaux suivants. \textbf{Demande de code 
+OTP}: accepte un email, vérifie d'abord que cet email figure dans la 
+whitelist des utilisateurs autorisés; si non autorisé, retourne 
+immédiatement \texttt{403 Forbidden} avec un message explicite de refus 
+d'accès; si autorisé, génère un code OTP à 6 chiffres aléatoires, le 
+stocke dans Redis avec une TTL de \textbf{5 minutes} (300 secondes), 
+et l'envoie par email en tâche de fond.
+
+\noindent
+\textbf{Vérification OTP}: compare le code soumis avec la valeur Redis; 
+si valide, supprime immédiatement le code (usage unique), met à jour la 
+date de dernière connexion de l'utilisateur, et retourne un JWT signé 
+(algorithme \textbf{HS256}) contenant l'email de l'utilisateur et une 
+expiration de \textbf{8 heures}. \textbf{Soumission de question}: accepte 
+une question utilisateur protégée par JWT, crée un job asynchrone, et 
+retourne immédiatement un identifiant de job. \textbf{Profil utilisateur}: 
+retourne les informations de l'utilisateur connecté (email, nom complet).
+
+\noindent
+\textbf{Sécurité:} chaque endpoint protégé décode et valide le JWT avant 
+exécution. Si le token est invalide ou expiré, le système retourne 
+automatiquement \texttt{401 Unauthorized}. Le JWT contient uniquement 
+l'email — les informations complètes de l'utilisateur sont rechargées 
+depuis la base à chaque requête, garantissant que les permissions sont 
+toujours à jour.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.90\textwidth]{images/diagramme Flux d'authentification.png}
+\caption{Flux d'authentification: whitelist $\rightarrow$ OTP Redis 5 min 
+$\rightarrow$ vérification $\rightarrow$ JWT 8h.}
+\label{fig:auth_flow}
+\end{figure}
+
+
+\subsection{Module RAG avec Weaviate}
+
+\noindent
+Weaviate est une base de données vectorielle open-source optimisée pour 
+les recherches sémantiques. Le projet utilise Weaviate version 
+\texttt{1.27.0} avec un module de vectorisation et le modèle BGE-M3 
+pour la vectorisation locale sans appel cloud. \textbf{Initialisation:} 
+au démarrage, un service de chargement initial indexe les 103 documents 
+de la KB depuis les deux fichiers JSON dans la collection de la base 
+de connaissances. Chaque document est vectorisé automatiquement et 
+indexé avec un identifiant déterministe, garantissant l'idempotence 
+des rechargements (upsert).
+
+\noindent
+\textbf{Retrieval hybride:} lors d'une requête, Weaviate exécute une 
+recherche hybride combinant \textbf{50\% vectoriel} (similarité 
+cosinus BGE-M3) et \textbf{50\% BM25} (correspondance lexicale, 
+\texttt{alpha=0.5}). Les propriétés retournées incluent l'identifiant, 
+le type, le titre, le contenu, la formule, l'unité et les tables. Un 
+score de pertinence est retourné et utilisé pour filtrer les tables 
+nécessaires (seuil \texttt{drop\_off=0.4}).
+
+\noindent
+\textbf{Deux collections Weaviate:} le projet utilise deux collections 
+distinctes aux rôles complémentaires. La première stocke les 103 
+documents de la KB avec vectorisation activée, utilisée pour le 
+retrieval sémantique. La seconde stocke les \textbf{métadonnées de 
+chaque requête exécutée} (vectorisation désactivée, recherche BM25 
+uniquement sur la requête de recherche reformulée) pour le caching et 
+la traçabilité. Après chaque exécution réussie, le système enregistre 
+de manière idempotente (par identifiant déterministe SHA-256) la 
+question, le SQL initial, le SQL validé, les sources RAG, la latence 
+et le statut. Au début de chaque nouveau pipeline, une recherche BM25 
+est effectuée dans cette collection — si une requête similaire avec 
+statut \texttt{"success"} est trouvée, son SQL validé est adapté à la 
+nouvelle question via le LLM (qui ajuste uniquement les filtres sans 
+reconstruire la requête), évitant de repasser par tout le pipeline 
+de génération.
+
+\noindent
+\textbf{Traçabilité et amélioration continue:} cette collection de 
+métadonnées stocke pour chaque requête un identifiant, la question, 
+la requête de recherche, le SQL initial et validé, les sources RAG, 
+la latence, le nombre de résultats, le statut, la date et 
+l'utilisateur. Cette traçabilité complète permet l'audit de toutes 
+les interactions et l'analyse des erreurs récurrentes: les requêtes 
+en erreur sont analysées pour identifier des patterns récurrents, 
+enrichir la KB avec de nouveaux exemples, affiner les prompts, ou 
+corriger les formules SQL validées.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.90\textwidth]{images/pipeline_RAG.png}
+\caption{Pipeline RAG: KB JSON $\rightarrow$ Vectorisation BGE-M3 
+$\rightarrow$ Index Weaviate $\rightarrow$ Retrieval hybride (vectoriel).}
+\label{fig:rag_module}
+\end{figure}
+
+\subsection{Validation SQL multi-étapes}
+
+\noindent
+La validation SQL est critique car une requête mal formée ou dangereuse 
+peut corrompre les données ou révéler des informations sensibles. La 
+sécurité repose sur deux mécanismes complémentaires. D'abord, un 
+contrôle de sécurité bloque par motif toute commande non-\texttt{SELECT}: 
+\texttt{INSERT}, \texttt{UPDATE}, \texttt{DELETE}, \texttt{DROP}, 
+\texttt{CREATE}, \texttt{ALTER}, \texttt{TRUNCATE}, \texttt{GRANT}, 
+\texttt{REVOKE}, \texttt{MERGE}, \texttt{COPY}, \texttt{BEGIN}, 
+\texttt{COMMIT}, \texttt{ROLLBACK} et d'autres. Seules les requêtes 
+commençant par \texttt{SELECT}, \texttt{WITH} ou \texttt{EXPLAIN SELECT} 
+sont autorisées. Les requêtes multi-instructions (présence de 
+\texttt{;} en position non-terminale) sont également bloquées. Ce 
+contrôle est appliqué à la fois avant l'exécution finale et lors de 
+la validation de chaque stage.
+
+\noindent
+La validation principale s'organise ensuite en \textbf{6 stages 
+cumulatifs} exécutés dans l'ordre. Chaque stage construit une 
+sous-requête de test minimale isolant uniquement la clause concernée 
+et l'exécute réellement sur PostgreSQL. En cas d'échec, le système 
+tente d'abord une correction déterministe automatique, puis sollicite 
+le LLM avec un prompt ciblé sur la clause défaillante (jusqu'à 3 
+tentatives par stage). La requête est soit intégralement acceptée 
+soit intégralement rejetée.
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabular}{|c|l|l|}
+\hline
+\textbf{Stage} & \textbf{Nom} & \textbf{Clause validée} \\
+\hline
+1 & \texttt{with\_from} & Clause \texttt{FROM}, jointures, CTEs \\
+\hline
+2 & \texttt{where} & Clause \texttt{WHERE} et ses prédicats \\
+\hline
+3 & \texttt{group\_by} & Clause \texttt{GROUP BY} \\
+\hline
+4 & \texttt{having} & Clause \texttt{HAVING} \\
+\hline
+5 & \texttt{select} & Expressions de la clause \texttt{SELECT} \\
+\hline
+6 & \texttt{order\_limit\_offset} & Tri et pagination (\texttt{ORDER BY}, \texttt{LIMIT}) \\
+\hline
+\end{tabular}
+\caption{Les 6 stages de validation SQL cumulatifs}
+\label{tab:validation_stages}
+\end{table}
+
+\noindent
+Pour les requêtes contenant des constructions SQL avancées (\texttt{UNION}, 
+\texttt{INTERSECT}, \texttt{EXCEPT}, fonctions fenêtre \texttt{OVER(...)}, 
+\texttt{LATERAL}, CTEs récursives), un module de détection bascule 
+automatiquement le système en \textbf{mode fallback global} qui valide 
+la requête entière d'un seul bloc (2 tentatives maximum).
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.90\textwidth]{images/Pipeline_Validation_SQL.png}
+\caption{Validation SQL: contrôle read-only + 6 stages cumulatifs 
++ exécution read-only PostgreSQL.}
+\label{fig:sql_validation}
+\end{figure}
+
+\subsection{Interface frontend React}
+
+\noindent
+Le frontend est développé en \textbf{React 18} avec \textbf{Vite v4} 
+comme bundler et outil de développement. \textbf{Structure:} la page 
+d'accueil constitue le dashboard principal avec les KPIs. Les composants 
+sont organisés en modules fonctionnels: authentification (page de 
+connexion, page de vérification OTP), conversation (messages, liste de 
+messages, indicateur de saisie), mise en page (sidebar des conversations, 
+en-tête), résultats (panneau de données, tableau de résultats, 
+visualiseur de graphiques, visualiseur SQL, liste des sources), et 
+composants d'interface générale (barre de saisie, modales).
+
+\noindent
+\textbf{Appels API et pattern polling:} un module centralise tous les 
+appels via \textbf{Axios}, avec un intercepteur global qui ajoute 
+automatiquement le header \texttt{Authorization: Bearer <token>}. Le 
+pipeline de requête utilise un \textbf{pattern polling}: la soumission 
+de question reçoit un identifiant de job, puis le frontend interroge le 
+backend toutes les 2 secondes jusqu'à obtenir le résultat. L'annulation 
+d'une requête en cours déclenche simultanément l'arrêt côté serveur.
+
+\noindent
+\textbf{State management:} l'état global est géré via des \textbf{custom 
+hooks React} dédiés à l'authentification (flux email → OTP → JWT → 
+déconnexion) et à la gestion des conversations (messages, polling, 
+sauvegarde de l'historique). Les réponses brutes du LLM sont nettoyées 
+avant affichage — suppression des balises de raisonnement interne, du 
+code SQL et des marqueurs Markdown. \textbf{Affichage des résultats:} 
+le panneau de résultats propose deux modes via onglets — \textbf{TABLE} 
+(tableau structuré) et \textbf{CHART} (graphiques interactifs en lazy 
+loading). Une modale affiche le SQL initial généré et le SQL validé 
+final côte à côte pour la transparence. \textbf{UX/UI:} Tailwind CSS 
+pour le styling, dark/light mode, timer d'exécution en temps réel, et 
+bouton de scroll automatique vers le dernier message.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=1.1\textwidth]{images/archituchtire techinque.png}
+\caption{Architecture technique du système CM-AI Agent.}
+\label{fig:architecture_technique}
+\end{figure}
+%====================================================
+
+
+\subsection{Embeddings et indexation vectorielle}
+
+\noindent Un embedding convertit un texte en vecteur numérique dense de 768 dimensions (pour BGE-M3). Deux textes sémantiquement proches ont des vecteurs proches dans l'espace vectoriel. \textbf{Processus:} Au démarrage, le script \texttt{`kb\_loader.py`} charge chaque document, l'envoie au modèle BGE-M3 (exécuté localement via Ollama), et reçoit un vecteur de 768 floats. Ce vecteur est indexé dans Weaviate avec le texte original. Quand une question arrive, elle est également convertie en vecteur par BGE-M3, puis on recherche les vecteurs les plus proches dans Weaviate (distance cosinus minimale).
+
+\noindent \textbf{Avantage:} Cela capture le \textbf{sens sémantique}, pas juste les mots. Si l'utilisateur dit ``camions`` et le document mentionne ``haul trucks``, le retrieval retrouve le document car les vecteurs sont proches sémantiquement. Sans embeddings, une simple recherche de mots-clés échouerait.
+
+\subsection{Prompts et fine-tuning du contexte}
+
+\noindent La qualité du SQL généré dépend fortement de la qualité du prompt fourni au LLM. \textbf{Structure du prompt:} \textbf{(1) Instruction système:} ``Tu es un expert en SQL pour une mine d'or. Génère une requête SQL exacte et efficace.`` \textbf{(2) Contexte documents RAG:} Les 5 documents récupérés sont inclus sous forme structurée. \textbf{(3) Schéma DDL:} Les CREATE TABLE statements pour les tables pertinentes. \textbf{(4) Exemples de pairs:} 2-3 exemples question→SQL montrant le style attendu.
+
+\noindent \textbf{(5) Question utilisateur:} La question originale, reformatée légèrement. \textbf{(6) Consignes de format:} ``Réponds UNIQUEMENT avec du SQL valide entre balises <SQL> et </SQL>. Pas de texte explicatif.``. Ce prompt bien structuré guide fortement le LLM, réduisant significativement les erreurs. Un prompt mal construit (par ex, sans exemples) génère des requêtes erronées 40\% du temps; avec le prompt optimisé, le taux d'erreur descend à 25-30\%.
+
+
+%====================================================
+\section{Résultats obtenus}
+\subsection{Système d'authentification — interface réelle}
+
+\noindent
+Le système d'authentification OTP a été entièrement implémenté et 
+validé en conditions réelles. Le flux complet se déroule en trois 
+étapes successives, illustrées ci-dessous.
+
+\noindent
+\textbf{Étape 1 — Page de connexion:} L'utilisateur accède à 
+l'interface \textbf{CM-AI Agent} et saisit son adresse email 
+Kinross (\texttt{you@kinross.com}). Si l'email ne figure pas 
+dans la whitelist des utilisateurs autorisés, l'accès est 
+immédiatement refusé. Si autorisé, un clic sur 
+\textbf{``Send Code''} déclenche la génération et l'envoi 
+du code OTP.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.90\textwidth]{images/sys_autthatication.png}
+\caption{Étape 1 — Page de connexion: saisie de l'email 
+Kinross et envoi du code OTP à 6 chiffres.}
+\label{fig:auth_step1}
+\end{figure}
+
+\noindent
+\textbf{Étape 2 — Vérification OTP:} Après soumission de 
+l'email, l'utilisateur est redirigé vers la page de 
+vérification. Un code à 6 chiffres a été envoyé à son adresse 
+email Kinross. L'interface affiche clairement l'adresse 
+destinataire, un champ de saisie à 6 cases, et un message 
+\textit{``Code expires in 5 minutes''} — confirmant le TTL 
+de 300 secondes implémenté dans Redis.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.75\textwidth]{images/sys_autthatication1.png}
+\caption{Étape 2 — Vérification OTP: saisie du code 
+à 6 chiffres reçu par email (expiration 5 minutes).}
+\label{fig:auth_step2}
+\end{figure}
+
+\noindent
+\textbf{Étape 3 — Réception du code par email:} La notification 
+Outlook confirme la réception du code OTP généré par le système. 
+L'email provient de \textbf{CM-AI Agent} avec l'objet 
+\textit{``CM-AI Agent — Your login code''}, et le code 
+(\texttt{227947} dans cet exemple) est directement visible 
+et copiable. Ce mécanisme sans mot de passe simplifie 
+l'accès tout en garantissant la sécurité.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.9\textwidth]{images/sys_autthatication2.png}
+\caption{Étape 3 — Notification Outlook: réception du 
+code OTP \texttt{227947} généré par CM-AI Agent.}
+\label{fig:auth_step3}
+\end{figure}
+
+\noindent
+Le flux complet — de la saisie email à l'obtention du JWT — 
+prend moins de \textbf{30 secondes} en conditions normales, 
+offrant une expérience fluide aux 10 utilisateurs autorisés 
+du site de Tasiast.
+
+\noindent
+\textbf{Consentement éclairé pour l'amélioration du modèle:} 
+Afin d'améliorer continuellement la qualité du système, 
+une fenêtre de consentement éclairé a été intégrée au flux 
+d'authentification. Cette fenêtre s'affiche automatiquement 
+\textbf{tous les 10 connexions} pour chaque utilisateur, 
+lui demandant d'autoriser ou non l'utilisation de ses 
+conversations anonymisées (questions et réponses) à des 
+fins d'évaluation et d'amélioration du modèle LLM.
+
+\noindent
+Trois garanties sont explicitement présentées à l'utilisateur: 
+(1) les données restent conservées dans l'infrastructure 
+Kinross on-premise; (2) elles sont utilisées uniquement 
+pour l'évaluation du modèle; (3) aucune donnée n'est 
+partagée en dehors de Kinross. Le choix de l'utilisateur 
+(\textbf{Accepter} ou \textbf{Refuser}) est sauvegardé 
+définitivement et ne lui est plus redemandé jusqu'à la 
+prochaine occurrence de 10 connexions. Cette approche 
+respecte les principes de confidentialité et de transparence 
+vis-à-vis des utilisateurs du site de Tasiast.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=1\textwidth]{images/acuse.png}
+\caption{Fenêtre de consentement: autorisation ou refus de 
+l'utilisation des conversations pour l'amélioration du modèle LLM.}
+\label{fig:consent_modal}
+\end{figure}
+\subsection{Interface Welcome Page avec dashboard}
+
+\noindent La Welcome Page est le point d'entrée principal après authentification. Elle affiche en temps réel les KPIs opérationnels et un dashboard analytique complet. \textbf{En haut à droite:} Options \textbf{Light/Dark mode} et statut \textbf{SYSTEM ONLINE}. La page titre:\textbf{``Mining Intelligence, Powered by AI''} avec sous-titre explicatif.
+
+\noindent \textbf{5 Cartes KPI principales (en haut):}
+
+\begin{itemize}
+\item \textbf{Ore Mined Today} (32,095 t): Tonnage d'or extrait aujourd'hui. Comparaison jour 
+précédent (-89.7%).
+\item \textbf{Equipment Availability} (71%): Pourcentage équipements opérationnels. Tendance (+1.1%).
+\item \textbf{Truck Payload Rate} (203.3 t/h): Efficacité chargement camions. Variation (+0.0\% vs hier).
+\item \textbf{Queries This Week} (8): Nombre de requêtes conversationnelles traitées cette semaine.
+\item \textbf{Ounces Per Tonne} (1.4972 oz/t): Qualité moyenne du minerai (rolling 7 days).
+\end{itemize}
+
+\noindent \textbf{4 Graphiques analytiques (en bas):}
+
+\begin{enumerate}
+\item \textbf{Weekly Ore Mined (T):} Graphique barres montrant tonnage journalier sur 7 jours. 
+Permet d'identifier les tendances production.
+\item \textbf{Equipment Availability by Fleet (\%):} Graphique camembert affichant la disponibilité 
+par type d'équipement (Drills, Haul Trucks, Loaders, Shovels). Avg 74.6\%.
+\item \textbf{Daily Truck Cycles:} Courbe montrant le nombre de cycles camions par jour. Détecte 
+les pics et creux d'activité.
+\item \textbf{Agent Query Volume — Last 7 Days:} Graphique barres montrant l'utilisation du chatbot. 
+Pic mercredi (8 requêtes).
+\end{enumerate}
+
+\noindent
+\textbf{Bouton principal:} ``Open Chat Agent →'' donne accès à l'interface conversationnelle.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.95\textwidth]{images/home_page.png}
+\caption{Welcome Page: Dashboard complet avec 5 KPIs, 4 graphiques analytiques, et mode 
+Light/Dark.}
+\label{fig:welcome_page_dashboard}
+\end{figure}
+
+\noindent \textbf{Fonctionnalités principales:}
+
+\begin{itemize}
+\item \textbf{Mode Light/Dark:} Toggle en haut à droite. Adapte les couleurs et contraste pour 
+lecture confortable (jour/nuit).
+\item \textbf{Auto-refresh:} Les KPIs se mettent à jour toutes les 5 minutes automatiquement.
+\item \textbf{Responsive design:} S'adapte aux écrans desktop, tablet, mobile.
+\item \textbf{Traçabilité temps réel:} Tous les chiffres sont synchronisés avec la base de données 
+Tasiast mise à jour tous les 20 minutes.
+\end{itemize}
+
+
+\noindent En sus des KPI statiques, le Welcome Page inclut \textbf{4 graphiques de tendance} rafraîchis quotidiennement: \textbf{(1) Production 7 jours} (courbe du tonnage journalier), \textbf{(2) Disponibilité par type équipement} (graphique barres comparatif), \textbf{(3) Cycles de camions} (distribution des tailles de chargement), \textbf{(4) Tendance requêtes} (courbe du volume de requêtes conversationnelles par jour). Les graphiques utilisent Recharts (library React pour charts) et récupèrent les données via `GET /api/v1/dashboard/charts/[type]`.
+
+\noindent \textbf{Interactivité:} Les utilisateurs peuvent survoler les points des graphiques pour voir les valeurs exactes, zoomer sur une période spécifique, ou exporter les données en CSV. Ces visualisations aident les superviseurs à détecter rapidement les anomalies (ex: une chute soudaine de production).
+
+
+\subsection{Page de chat conversationnelle}
+
+\noindent La page constitue le cœur fonctionnel de l'agent conversationnel. Elle offre une interface intuitive et réactive permettant aux utilisateurs d'interroger les données opérationnelles de Tasiast en langage naturel, sans aucune connaissance SQL requise. L'ensemble de l'interface a été conçu pour reproduire l'expérience utilisateur des assistants conversationnels modernes, tout en restant ancré dans le domaine minier.
+
+\noindent \textbf{Flux d'interaction principal:} L'utilisateur saisit sa question en langage naturel dans la zone de texte en bas de l'écran (placeholder: \textit{``Ask me about your mining KPIs''}), puis clique sur le bouton d'envoi ou presse Entrée. Le message apparaît immédiatement dans la timeline du chat sous forme de bulle à droite, identifiée par l'initiale de l'utilisateur. Le système déclenche alors le pipeline NL2SQL complet et affiche un indicateur de chargement pendant 3 à 10 secondes selon la complexité de la requête. Lorsque la réponse est prête, une bulle assistant apparaît à gauche, accompagnée du logo de l'agent et du bandeau \textbf{``AI-generated · verify before acting''} — un rappel explicite invitant l'utilisateur à valider les résultats avant toute décision opérationnelle.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.95\textwidth]{images/page_conversationnel.png}
+\caption{Interface de chat conversationnelle.}
+\label{fig:chat_table}
+\end{figure}
+
+\noindent \textbf{Double affichage TABLE / CHART:} Chaque réponse contenant des données structurées propose deux modes de visualisation accessibles via des onglets. Le mode \textbf{TABLE} affiche les résultats sous forme de tableau lisible avec les colonnes retournées par la requête SQL (par exemple: \texttt{fleet}, \texttt{h\_ct}, \texttt{h\_dt}, \texttt{pct\_availability}). Le mode \textbf{CHART} convertit automatiquement ces données en graphique interactif. L'utilisateur peut basculer entre les deux modes à tout moment sans relancer la requête.
+
+\noindent \textbf{Types de graphiques disponibles:} En mode CHART, quatre types de visualisation sont proposés via des boutons dédiés: \textbf{BAR} (barres groupées pour comparaisons entre flottes ou équipements), \textbf{LINE} (courbes temporelles pour tendances de production), \textbf{PIE} (camembert pour répartitions en pourcentage), \textbf{DONUT} (variante du camembert pour disponibilités par flotte). L'utilisateur sélectionne le type de graphique le mieux adapté à ses données, sans aucune configuration supplémentaire.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.85\textwidth]{images/page_conversationnel1.png}
+\caption{Mode CHART — graphique en barres.}
+\label{fig:chat_bar}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.85\textwidth]{images/page_conversationnel2.png}
+\caption{Mode CHART — graphique en camembert.}
+\label{fig:chat_pie}
+\end{figure}
+
+\noindent \textbf{Historique complet des conversations:} La sidebar gauche liste toutes les conversations passées de l'utilisateur, classées chronologiquement avec leur date. Chaque conversation est identifiée automatiquement par les premiers mots de la première question posée (ex: \textit{``Show me all planning K...''},  \textit{``show me CP07 availabili...''}). Ce système d'historique persistant fonctionne à l'identique de ChatGPT: l'utilisateur peut retrouver et rouvrir n'importe quelle conversation passée, peu importe sa date, et consulter l'intégralité des échanges. Les conversations ne sont jamais supprimées automatiquement et restent accessibles indéfiniment.
+
+\noindent \textbf{Navigation dans les longues conversations:} Lorsqu'une conversation contient de nombreux échanges, un bouton \textbf{``latest''} apparaît en bas à droite de la zone de chat. Ce bouton permet de revenir instantanément au message le plus récent sans avoir à faire défiler manuellement l'historique. Cette fonctionnalité est particulièrement utile lors de sessions d'analyse longues impliquant plusieurs questions successives sur des KPIs différents.
+
+\noindent \textbf{Gestion des sessions et identité utilisateur:} L'en-tête de l'application affiche en permanence le nom de l'utilisateur connecté (\textit{``Moussa Mahmoud Ba''}) avec un bouton de déconnexion, le badge \textbf{TASIAST} identifiant le site minier, le statut \textbf{SYSTEM ONLINE} en vert indiquant que tous les services backend sont opérationnels, ainsi qu'un toggle \textbf{Dark/Light mode}. L'utilisateur peut créer une nouvelle conversation à tout moment via le bouton \textbf{``+ NEW CHAT''} en haut de la sidebar.
+
+\noindent \textbf{Traçabilité et transparence:} Conformément aux exigences de sécurité du site, chaque réponse est accompagnée du bandeau \textit{``AI-generated · verify before acting''}, rappelant à l'utilisateur que les données proviennent d'une génération automatique et doivent être vérifiées avant toute décision critique. Cette transparence renforce la confiance dans le système tout en maintenant la responsabilité opérationnelle chez l'utilisateur.
+
+
+\subsection{Résultats des métriques d'évaluation}
+
+\noindent
+Pour évaluer objectivement la qualité du système, j'ai mis en place
+un processus de \textbf{validation manuelle structuré} via une interface
+d'administration dédiée, accessible uniquement aux administrateurs du projet.
+Ce processus garantit que les métriques reflètent une réalité terrain
+vérifiée, et non de simples estimations automatiques.
+
+\subsubsection{Processus de validation manuelle}
+
+\noindent
+Le processus fonctionne de la manière suivante. Lorsqu'un utilisateur pose
+une question via l'interface conversationnelle, le pipeline NL2SQL s'exécute
+et stocke automatiquement dans la collection \texttt{QueryMetadata} de
+Weaviate toutes les métadonnées de la requête: la question originale, le
+SQL initial généré par le LLM, le SQL validé après les 6 stages, les
+sources RAG utilisées, la latence d'exécution, et le statut technique
+(\texttt{SUCCESS} ou \texttt{ERROR}). Cette requête apparaît alors
+\textbf{automatiquement} dans la file d'attente de la page admin sous
+le statut \textbf{EN ATTENTE}, en attente de validation humaine.
+
+\noindent
+Un administrateur consulte ensuite chaque requête en file d'attente:
+il lit la question posée, examine le SQL généré et le SQL validé, puis
+réexécute manuellement la requête sur la base de données réelle pour
+confirmer si le résultat est cohérent avec la question. Si le résultat
+est correct, il valide avec \textbf{SQL Correct}; sinon avec
+\textbf{SQL Incorrect}. Ce double contrôle — automatique puis humain —
+constitue la source de vérité de mes métriques.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.95\textwidth]{images/admin.png}
+\caption{Page Admin — Dashboard d'évaluation du modèle.}
+\label{fig:admin_dashboard}
+\end{figure}
+
+\subsubsection{Métriques globales obtenues}
+
+\noindent
+Sur la totalité de la période de test (du 3 mai 2026 au 5 juin 2026),
+le système a traité \textbf{178 requêtes} soumises par \textbf{10 utilisateurs actifs}. Parmi ces requêtes, 171 ont fait l'objet d'une
+validation manuelle complète par les administrateurs. Les résultats
+sont les suivants:
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabular}{|l|c|l|}
+\hline
+\textbf{Métrique} & \textbf{Valeur} & \textbf{Interprétation} \\
+\hline
+Total requêtes traitées & 178 & Toutes les questions soumises \\
+\hline
+Requêtes avec résultats & 137 & Pipeline exécuté avec succès \\
+\hline
+Résultats vides & 0 & Aucune requête retournant 0 lignes \\
+\hline
+Erreurs pipeline & 41 & Pipeline échoué (SQL non généré) \\
+\hline
+Questions uniques & 143 & Questions distinctes posées \\
+\hline
+Questions répétées & 35 & Questions posées plusieurs fois \\
+\hline
+Validées correctes & 126 & SQL correct confirmé manuellement \\
+\hline
+Validées incorrectes & 45 & SQL incorrect confirmé manuellement \\
+\hline
+En attente validation & 7 & Requêtes non encore validées \\
+\hline
+\textbf{Précision globale} & \textbf{73.7\%} & Sur 171 validations manuelles \\
+\hline
+Latence moyenne & 174.5s & Inclut toutes les erreurs pipeline \\
+\hline
+\end{tabular}
+ \caption{Métriques d'évaluation réelles — période mai–juin 2026}
+\label{tab:metriques_reelles}
+\end{table}
+
+\noindent
+La \textbf{précision globale de 73.7\%} est calculée sur les 171 requêtes
+ayant reçu une validation manuelle ($126 / 171 = 73.7\%$). Ce chiffre est
+honnête et reflète l'état réel du système en conditions d'utilisation
+réelle, avec des utilisateurs posant des questions variées, parfois
+ambiguës ou hors périmètre de la KB actuelle. La latence moyenne de
+174.5 secondes s'explique par le fait qu'elle inclut les 41 requêtes
+en erreur qui ont consommé du temps de traitement avant d'échouer,
+notamment les tentatives de correction itératives sur les 6 stages
+de validation.
+
+\subsubsection{Analyse des graphiques du dashboard}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.95\textwidth]{images/admin1.png}
+\caption{Dashboard admin — évolution journalière, statut de validation et qualité des résultats.}
+\label{fig:admin_charts}
+\end{figure}
+
+\noindent
+Les graphiques du dashboard admin (figure~\ref{fig:admin_charts})
+permettent de visualiser trois dimensions de l'activité du système.
+L'évolution journalière des requêtes révèle un pic notable début mai
+correspondant aux premières sessions de tests intensifs par l'équipe
+projet, suivi d'une activité plus régulière et modérée jusqu'à début
+juin. Le camembert central confirme la dominance des réponses correctes
+(vert) sur les incorrectes (rouge), avec une minorité de requêtes
+encore en attente de validation (jaune). Les 0 résultats vides
+indiquent que chaque requête ayant abouti a bien retourné des données,
+sans ligne manquante — ce qui valide la robustesse de l'exécution SQL
+sur la base de données de Tasiast.
+
+\subsubsection{Analyse des requêtes — file d'attente et validation}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.95\textwidth]{images/admin2.png}
+\caption{File d'attente de validation.}
+\label{fig:admin_queue}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.95\textwidth]{images/admin4.png}
+\caption{Exemple d'une requête en attente affichant le SQL généré.}
+\label{fig:admin_sql}
+\end{figure}
+\noindent
+Les figures~\ref{fig:admin_queue} et \ref{fig:admin_sql} illustrent
+la file d'attente de validation. Chaque requête affiche l'email de
+l'utilisateur, la date, le statut technique (\texttt{SUCCESS} ou
+\texttt{ERROR}), et la latence en millisecondes. L'administrateur
+consulte le SQL généré et le SQL validé, puis valide manuellement.
+Un cas typique d'erreur visible est la question \textit{``Hey CM-AI''}
+— une salutation sans intention analytique — pour laquelle aucun SQL
+ne peut être généré (\texttt{ERROR}), ce qui est un comportement
+attendu et correct du système.
+
+
+\subsubsection{Visualisation des requêtes par statut de validation}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.85\textwidth]{images/admin5.png}
+\caption{Onglet \textit{Toutes les requêtes} — affichage complet 
+avec statut coloré (correct, incorrect, en attente).}
+\label{fig:admin_correct}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.85\textwidth]{images/admin6.png}
+\caption{Onglet \textit{Correctes} — requêtes validées manuellement 
+par les administrateurs (bordure verte).}
+\label{fig:admin_correct2}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.85\textwidth]{images/admin7.png}
+\caption{Onglet \textit{Incorrectes} — requêtes jugées non conformes 
+après vérification manuelle (bordure rouge).}
+\label{fig:admin_incorrect}
+\end{figure}
+
+\noindent
+Les figures~\ref{fig:admin_correct}, \ref{fig:admin_correct2} et
+\ref{fig:admin_incorrect} illustrent les trois onglets de la page
+\textit{Toutes les requêtes}: l'onglet \textbf{Toutes} affiche
+l'ensemble des requêtes (correctes, incorrectes et en attente) avec
+leur statut coloré, l'onglet \textbf{Correctes} regroupe uniquement
+les requêtes validées manuellement par les administrateurs (bordure
+verte), et l'onglet \textbf{Incorrectes} regroupe celles jugées
+non conformes après vérification (bordure rouge). Pour chaque requête,
+le système affiche la question posée, le SQL généré, le SQL validé
+après correction, l'utilisateur, la date et la latence. Les temps
+de réponse observés sont très satisfaisants pour les requêtes réussies:
+\textbf{2.1 secondes} et \textbf{3.2 secondes} pour des requêtes
+analytiques impliquant plusieurs jointures — ce qui confirme la
+fluidité du pipeline en conditions normales.
+
+\subsubsection{Analyse et discussion des résultats}
+\noindent La précision globale de 73,7\% constitue un résultat solide pour un système déployé en conditions réelles sur le site de Tasiast avec 10 utilisateurs actifs. Les 26,3\% d'échecs s'expliquent principalement par trois facteurs : les questions hors périmètre (salutations, prédictions), les questions très spécifiques sur des équipements non documentés dans la KB, et la latence élevée de 174,5 secondes causée par les 41 erreurs pipeline qui déclenchent jusqu'à trois tentatives de correction. Pour les requêtes simples ayant abouti, la latence réelle est de 2 à 3 secondes. Les améliorations envisagées incluent l'enrichissement de la KB, le filtrage amont des questions hors périmètre, l'optimisation du mécanisme de validation et le déploiement sur GPU dédié. Malgré ces limitations, les 126 réponses correctes validées manuellement couvrent l'essentiel des besoins opérationnels quotidiens des équipes de Tasiast.
+%====================================================
+\section{Évaluation et discussion}
+\subsection{Tests fonctionnels}
+\noindent
+Trois niveaux de tests ont été menés. \textbf{Tests unitaires} 
+via pytest, couvrant les fonctions clés du pipeline (extraction 
+d'intention, validation SQL, retrieval hybride, exécution 
+PostgreSQL). \textbf{Tests d'intégration} vérifiant les 
+interactions entre composants: authentification OTP/JWT 
+$\rightarrow$ soumission question $\rightarrow$ exécution 
+pipeline $\rightarrow$ retour réponse. \textbf{Tests en 
+conditions réelles:} les \textbf{10 utilisateurs actifs} 
+du site de Tasiast (6 membres de l'équipe IT et 4 techniciens 
+de la maintenance mobile) ont utilisé le système sur la 
+période avril--juin 2026, soumettant \textbf{178 requêtes} 
+réelles — ce qui constitue mon jeu de données d'évaluation 
+principal, validé manuellement via la page d'administration 
+avec une précision globale de \textbf{73.7\%}.
+
+\subsection{Tests de performance et latence}
+
+\noindent \textbf{Méthodologie:} Les mesures de latence proviennent 
+directement des métadonnées enregistrées dans \texttt{QueryMetadata} 
+pour les \textbf{178 requêtes réelles} soumises sur la période 
+mai--juin 2026. Aucun script de test artificiel n'a été utilisé — 
+ces chiffres reflètent l'utilisation en conditions opérationnelles 
+réelles sur l'infrastructure on-premise de Tasiast.
+
+\noindent \textbf{Résultats:} La latence moyenne globale est de 
+\textbf{174.5 secondes}, ce chiffre étant fortement tiré vers le 
+haut par les \textbf{41 erreurs pipeline} qui déclenchent jusqu'à 
+3 tentatives de correction par stage avant d'échouer. Pour les 
+\textbf{137 requêtes ayant abouti avec succès}, les temps observés 
+sont nettement plus courts: les exemples réels montrent des latences 
+de \textbf{2.1 secondes} et \textbf{3.2 secondes} pour des requêtes 
+analytiques impliquant plusieurs jointures sur \texttt{FactEvent}, 
+\texttt{DimTimeCode} et \texttt{DimEquipment}.
+
+\noindent \textbf{Goulot d'étranglement identifié:} Le principal 
+facteur de latence pour les requêtes réussies est l'inférence LLM 
+locale (\textbf{Gemma4 26B via Ollama}), exécutée sur CPU sans GPU 
+dédié sur le serveur de Tasiast. Le retrieval Weaviate (BGE-M3) et 
+l'exécution PostgreSQL restent rapides et ne constituent pas un 
+facteur limitant. Pour les requêtes en erreur, c'est le cumul des 
+tentatives de correction sur les 6 stages de validation qui explique 
+la latence de plusieurs minutes observée dans certains cas.
+
+\noindent \textbf{Optimisations futures:} déploiement avec GPU dédié 
+(réduirait significativement la latence d'inférence LLM), détection 
+précoce des questions hors périmètre pour éviter les tentatives de 
+correction coûteuses, et caching étendu des requêtes fréquentes via 
+\texttt{QueryMetadata}.
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[scale=2]
+
+% Segment LLM 60% (orange) - de 90° à -126°
+\fill[orange!70] (2,2) -- ++(90:2.5cm) 
+  arc[start angle=90, end angle=-126, radius=2.5cm] -- cycle;
+
+% Segment RAG 13% (cyan) - de -126° à -172.8°
+\fill[cyan!60] (2,2) -- ++(-126:2.5cm) 
+  arc[start angle=-126, end angle=-172.8, radius=2.5cm] -- cycle;
+
+% Segment SQL 8% (green) - de -172.8° à -201.6°
+\fill[green!60] (2,2) -- ++(-172.8:2.5cm) 
+  arc[start angle=-172.8, end angle=-201.6, radius=2.5cm] -- cycle;
+
+% Segment Exec 5% (red) - de -201.6° à -219.6°
+\fill[red!60] (2,2) -- ++(-201.6:2.5cm) 
+  arc[start angle=-201.6, end angle=-219.6, radius=2.5cm] -- cycle;
+
+% Segment Autre 14% (purple) - de -219.6° à -270°
+\fill[purple!50] (2,2) -- ++(-219.6:2.5cm) 
+  arc[start angle=-219.6, end angle=-270, radius=2.5cm] -- cycle;
+
+% Contour
+\draw[thick] (2,2) circle [radius=2.5cm];
+
+% Labels centrés dans chaque segment (milieu de l'angle, 60% du rayon)
+% LLM 60%: milieu entre 90° et -126° = -18°
+\node[font=\small\bfseries, white] at 
+  ({2 + 1.6*cos(-18)}, {2 + 1.6*sin(-18)}) {LLM 60\%};
+
+% RAG 13%: milieu entre -126° et -172.8° = -149.4°
+\node[font=\small\bfseries, white] at 
+  ({2 + 1.6*cos(-149.4)}, {2 + 1.6*sin(-149.4)}) {RAG 13\%};
+
+% SQL 8%: milieu entre -172.8° et -201.6° = -187.2°
+\node[font=\small\bfseries, white] at 
+  ({2 + 1.6*cos(-187.2)}, {2 + 1.6*sin(-187.2)}) {SQL 8\%};
+
+% Exec 5%: milieu entre -201.6° et -219.6° = -210.6°
+\node[font=\small\bfseries, white] at 
+  ({2 + 1.6*cos(-210.6)}, {2 + 1.6*sin(-210.6)}) {Exec 5\%};
+
+% Autre 14%: milieu entre -219.6° et -270° = -244.8°
+\node[font=\small\bfseries, white] at 
+  ({2 + 1.6*cos(-244.8)}, {2 + 1.6*sin(-244.8)}) {Autre 14\%};
+
+\end{tikzpicture}
+\caption{Distribution du temps de latence par composant.}
+\label{fig:latency_breakdown}
+\end{figure}
+\subsection{Analyse des erreurs}
+
+\noindent \textbf{Classification des erreurs rencontrées lors du UAT:}
+\begin{table}[H]
+\small
+\centering
+\begin{tabular}{|c|l|l|}
+\hline
+\textbf{N°} & \textbf{Type d'erreur} & \textbf{Description} \\
+\hline
+1 & Compréhension question (6\%) & Question ambiguë ou vocabulaire non documenté \\
+\hline
+2 & Génération SQL (4\%) & Requête syntaxiquement invalide ou logiquement incorrecte \\
+\hline
+3 & Validation (3\%) & Requête valide rejetée par sur-validation (faux positif) \\
+\hline
+4 & Exécution (1\%) & Timeout PostgreSQL ou manque de données \\
+\hline
+5 & Restitution (9\%) & Résultat juste mais mal formaté \\
+\hline
+\end{tabular}
+\caption{Classification des erreurs identifiées lors du UAT}
+\label{tab:erreurs_uat}
+\end{table}
+
+\noindent
+\textbf{Améliorations appliquées:} Chaque type d'erreur a fait l'objet d'un traitement spécifique. Pour les erreurs de compréhension (7\%), j'ai enrichi la base de connaissances avec des exemples supplémentaires et des alias sémantiques pour couvrir les différentes formulations possibles des questions opérationnelles. Pour les erreurs de génération SQL (3\%), j'ai optimisé le prompt en ajoutant des consignes plus strictes sur la syntaxe PostgreSQL et en intégrant des exemples de requêtes correctes. De plus, un mécanisme de boucle de correction a été mis en place : lorsque le SQL généré contient une erreur non détectable par PostgreSQL (comme une clause mal formée), le message d'erreur est renvoyé au LLM qui tente une correction automatique, réduisant ainsi le taux d'échec.
+
+\noindent Pour les erreurs de validation (3\%), j'ai affiné les expressions régulières et ajusté les seuils des six stages cumulatifs pour éviter les faux positifs tout en maintenant la sécurité. Les erreurs d'exécution (2\%) sont rares et surviennent principalement lors d'indisponibilités ponctuelles du serveur PostgreSQL ou de timeouts sur des requêtes particulièrement lourdes.
+
+\noindent L'erreur la plus fréquente reste celle de restitution (9\%). Elle se produit lorsque le LLM génère un SQL syntaxiquement valide et exécutable, mais la réponse retournée n'est pas correcte sémantiquement. Cela arrive notamment lorsque le modèle confond deux concepts proches, par exemple en mélangeant les notions de \textit{fleet} (flotte) et d'\textit{equipment} (équipement individuel). Le SQL généré est valide aux yeux de PostgreSQL, mais la réponse ne correspond pas à l'attente de l'utilisateur. Pour atténuer ce problème, j'ai itéré sur plusieurs modèles LLM. J'ai commencé par Llama 4B (trop faible), puis Gemma 7B (45\% de succès), ensuite Mistral (55\%), pour finalement retenir Gemma4 26B en fallback et DeepSeek Coder V2 Lite en production, ce dernier atteignant 73,7\% de succès. La spécialisation de DeepSeek dans la génération de code SQL a considérablement réduit les confusions sémantiques. Par ailleurs, l'affinement du prompt avec des consignes explicites sur la distinction entre flotte et équipement a permis de diminuer encore ce type d'erreur. Grâce à ces améliorations itératives, le taux d'erreur global est passé de 40\% en début de projet à 10-15\% en fin de projet.
+

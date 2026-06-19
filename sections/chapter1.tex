@@ -1,0 +1,259 @@
+\chapter{Introduction générale}
+\thispagestyle{fancy}
+\noindent
+Ce rapport présente les travaux réalisés lors d’un stage de fin d’études de quatre mois au sein du département IT de \textbf{Kinross Gold Corporation} (site de Tasiast, Mauritanie), dans le cadre du diplôme d’ingénieur en \textbf{Informatique, Réseaux \& Télécommunications} à l’\textbf{ESP}.
+
+\noindent
+Le projet consiste en un agent conversationnel analytique nommé \textit{Connected Mine Analytics Conversational Agent}, destiné aux superviseurs du \textbf{mining} et du \textbf{technical service}. Il permet d’interroger les données opérationnelles en langage naturel sans compétences SQL, tout en garantissant sécurité et confidentialité des informations.
+
+\noindent
+Face à la croissance des données issues des capteurs, Système de contrôle et d'acquisition de données et historiques de maintenance, l’accès rapide à l’information est devenu un facteur clé de performance. Or, la complexité des outils traditionnels limite leur exploitation. Les grands modèles de langage (LLM) offrent une solution prometteuse, mais leur intégration en milieu industriel impose des contraintes strictes de sécurité, robustesse et traçabilité.
+
+\bigskip
+\noindent
+En conclusion, ce projet illustre l’apport de l’IA pour rendre les données industrielles accessibles et exploitables. L’agent conversationnel développé constitue un outil sécurisé, fiable et performant, permettant d’accompagner les équipes opérationnelles dans la prise de décision et de renforcer l’efficacité du site minier.
+\section{Présentation de l'entreprise}
+
+\subsection{Introduction}
+
+\noindent Ce chapitre introductif établit le cadre général de mon étude en présentant l'environnement dans lequel elle s'inscrit. Il décrit l'organisme d'accueil, Kinross Tasiast, et plus particulièrement son \textbf{Département Informatique (IT)}, en soulignant les défis liés à l'exploitation des données opérationnelles inhérents à ses activités. Par la suite, le chapitre introduit le projet d'\textbf{Agent Conversationnel Intelligent pour l'Analyse Opérationnelle}, en détaillant la problématique d'accès aux données par les utilisateurs non-spécialistes SQL, ses objectifs spécifiques, ainsi que son planning et son organisation au sein du département. L'objectif est de fournir le contexte essentiel pour comprendre la nature et la pertinence du projet développé.
+
+\subsection*{Kinross Gold Corporation}
+\noindent Fondée en 1993, Kinross Gold Corporation est une multinationale canadienne et l'un des principaux producteurs d'or au monde. La société possède un portefeuille diversifié de mines et de projets aurifères répartis à travers le monde, notamment aux États-Unis, au Brésil, au Chili, au Ghana, en Mauritanie et en Russie. Kinross a son siège social à Toronto, au Canada, et emploie environ 9 000 personnes à l'échelle mondiale. Cette présence internationale souligne l'envergure et l'importance de Kinross dans l'industrie minière aurifère mondiale.
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.72\textwidth]{images/Kinross_mines.png}
+  \caption{Les mines de Kinross dans le monde.}
+  \label{fig_Kinross_mines}
+\end{figure}
+
+
+\subsection*{Localisation et importance stratégique}
+
+\noindent Le site de \textbf{Tasiast} est situé dans la région de l'Inchiri, dans le
+Nord-Ouest mauritanien. Il constitue l'un des actifs majeurs de Kinross en
+Afrique de l'Ouest et un levier important de sa production globale.
+
+\begin{figure}[h!]
+  \centering
+  \includegraphics[width=0.42\textwidth]{images/location_mauritania.png}
+  \caption{Localisation de la Mauritanie à l'échelle africaine}
+  \label{fig_location_mauritania}
+\end{figure}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.62\textwidth]{images/image.png}
+  \caption{Carte des régions de Mauritanie avec repère du site de Tasiast}
+  \label{fig_carte_mauritanie}
+\end{figure}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.45\textwidth]{images/mauritania_topography.png}
+  \caption{Topographie de la Mauritanie (contexte physique du territoire)}
+  \label{fig_mauritania_topography}
+\end{figure}
+
+\subsection*{Caractéristiques industrielles du site}
+
+\noindent Tasiast est une mine à ciel ouvert s'appuyant sur une chaîne de traitement
+industrielle incluant concassage, broyage et procédés de récupération de l'or.
+Les éléments techniques publiés par Kinross soulignent:
+\begin{itemize}
+  \item une exploitation intégrée mine + usine de traitement;
+  \item une montée en capacité via des projets d'amélioration continue;
+  \item une logique d'optimisation des coûts et de génération de flux de
+        trésorerie;
+  \item une stratégie d'allongement de la durée de vie des actifs.
+\end{itemize}
+
+\noindent Les résultats 2025 publiés par Kinross soulignent également que \textbf{Tasiast
+figure parmi les actifs à plus forte marge du portefeuille}. Le site a livré sa
+guidance annuelle de production et de coûts, malgré des variations de teneur
+conformes au plan minier.
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.72\textwidth]{images/tasiast_truck.jpg}
+  \caption{Camion minier sur le site de Tasiast (illustration de l'exploitation)}
+  \label{fig_tasiast_truck}
+\end{figure}
+\subsection{Département IT (Information Technology)}
+
+\noindent Le stage a été réalisé au sein du département \textbf{IT (Information Technology)}, qui joue un rôle transversal dans la transformation numérique des opérations minières.
+
+\subsection*{Missions et périmètre}
+
+\noindent Les missions du département IT couvrent notamment :
+\begin{itemize}
+  \item la mise à disposition des plateformes numériques internes ;
+  \item l'intégration des données provenant des systèmes opérationnels ;
+  \item le support aux équipes métier pour l'exploitation des indicateurs ;
+  \item l'accompagnement des projets d'automatisation et d'innovation.
+\end{itemize}
+
+\subsection*{Structure organisationnelle et gouvernance}
+
+\noindent Sur le plan organisationnel, l'organigramme du département IT (figure \ref{fig_organigramme_it}) met en évidence une structure hiérarchisée combinant \textbf{pilotage stratégique}, \textbf{supervision opérationnelle} et \textbf{exécution technique}. Cette structuration est essentielle dans un contexte minier où la disponibilité des systèmes, la continuité des opérations et la cybersécurité constituent des contraintes quotidiennes.
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\textwidth]{images/IT_Departement.png}
+  \caption{Organigramme du département IT de Kinross-Tasiast}
+  \label{fig_organigramme_it}
+\end{figure}
+
+\noindent \textbf{Au niveau de gouvernance}, l'\textit{IT Manager} définit les priorités technologiques, arbitre les investissements IT et assure l'alignement avec les objectifs business du site (production, maintenance, HSE et contrôle des coûts).
+
+\noindent \textbf{Au niveau de supervision}, plusieurs responsables intermédiaires coordonnent les pôles spécialisés :
+\begin{itemize}
+  \item \textit{IT Infrastr. Superintendent} : supervision des réseaux, systèmes et infrastructures critiques ;
+  \item \textit{Senior IT Services Supervisor} : pilotage des services IT quotidiens et de la qualité de support ;
+  \item \textit{NKC IT Lead} : relais IT pour Nouakchott et coordination inter-sites ;
+  \item \textit{IT/OT Superintendent} : articulation entre technologies informatiques (IT) et technologies opérationnelles (OT).
+\end{itemize}
+
+\noindent \textbf{Au niveau d'exécution}, l'organigramme fait apparaître des profils complémentaires (administrateurs systèmes, techniciens support, techniciens réseau, ingénieurs réseau, analyste métier IT). Cette granularité des rôles permet de couvrir l'ensemble de la chaîne de valeur numérique : disponibilité des plateformes, résolution d'incidents, administration des environnements, support utilisateur et traduction des besoins métier en solutions techniques.
+
+\noindent \textbf{La présence explicite du rôle d'IT Business Analyst} est particulièrement importante pour ce stage : elle traduit la volonté du département IT de professionnaliser l'interface entre les équipes opérationnelles et les équipes techniques, ce qui est cohérent avec un projet d'agent conversationnel analytique.
+
+\noindent Dans ce cadre, le projet de s'inscrit directement dans une logique d'amélioration de l'accessibilité à la donnée opérationnelle.
+
+\section{Contexte du projet et problématique}
+
+\subsection{Contexte métier et opérationnel}
+
+\noindent Le site minier de Tasiast (Kinross Gold Corporation, Mauritanie) génère quotidiennement un volume massif de données opérationnelles : temps de fonctionnement des équipements, production de minerai, consommation de carburant, indicateurs de maintenance, etc. Ces données sont centralisées dans un entrepôt (\texttt{TASIAST\_CUBE}) et alimentent des tableaux de bord Excel utilisés par les équipes pour le suivi de la production.
+
+\noindent Cependant, les experts métier (superviseurs, ingénieurs, responsables de production) ne maîtrisent pas l'écriture de requêtes SQL. Ils ont besoin de visualiser rapidement les indicateurs de performance pour ajuster la production en temps réel, mais ils ne peuvent pas interroger efficacement la base de données par eux-mêmes. Cette dépendance à l'équipe IT pour chaque extraction de données crée des délais et freine la réactivité opérationnelle.
+
+\noindent Face à ce constat, le département IT a pris l'initiative d'améliorer ce processus en proposant une solution basée sur l'intelligence artificielle, afin de permettre aux experts métier d'accéder aux données en langage naturel, sans avoir à écrire une seule ligne de SQL. Cette approche donne aux superviseurs la possibilité d'obtenir les résultats instantanément et de suivre l'avancement de la production en temps réel, directement via une interface conversationnelle.
+
+\subsection{Limites des solutions existantes}
+
+Plusieurs solutions ont été envisagées ou existent déjà, mais présentent des limites :
+\begin{itemize}
+    \item \textbf{Tableaux de bord Excel} : figés, non interactifs, nécessitent une maintenance manuelle ;
+    \item \textbf{Outils BI classiques (Power BI, Tableau)} : rigides, peu adaptés aux questions ad hoc ;
+    \item \textbf{Systèmes de gestion de flotte (Hexagon, Trimble)} : propriétaires, accès analytique complexe ;
+    \item \textbf{Assistants cloud (ChatGPT, Copilot)} : interdits car les données ne peuvent pas quitter le site.
+\end{itemize}
+Aucune solution existante ne permet une interrogation en langage naturel 100\% on-premise sur le schéma spécifique de Tasiast.
+
+\subsection{Problématique}
+
+\noindent
+Les superviseurs de mining et de maintenance mobile de Kinross-Tasiast ne disposent d'aucun moyen rapide d'interroger les données opérationnelles en temps réel. Le délai actuel d'accès aux données atteint 2 à 3 heures via les analystes SQL, ce qui ralentit la prise de décision et limite la réactivité des équipes terrain.
+
+\subsection{Défi principal}
+
+\begin{center}
+\itshape
+Comment concevoir un agent conversationnel intelligent permettant aux superviseurs de Kinross-Tasiast d'interroger les données opérationnelles en langage naturel et en temps réel, sans compétence SQL, tout en garantissant un déploiement entièrement on-premise et une précision suffisante pour la prise de décision opérationnelle ?
+\end{center}
+
+\section{Objectifs du projet}
+
+\subsection{Objectif général}
+
+\noindent
+J'avais pour objectif principal de concevoir et développer un agent conversationnel intelligent permettant aux superviseurs de Kinross-Tasiast d'interroger les données opérationnelles en langage naturel, sans compétence SQL, avec un déploiement 100\% on-premise.
+
+\subsection{Objectifs spécifiques}
+
+\begin{itemize}
+    \item \textbf{Analyser le besoin} : identifier les questions fréquentes et les KPIs clés du site.
+    \item \textbf{Collecter, préparer et exploiter les données} : analyser \texttt{TASIAST\_CUBE} et migrer les données vers PostgreSQL.
+    \item \textbf{Définir une méthodologie adaptée} : reconstituer par ingénierie inverse les formules des KPIs non documentées.
+    \item \textbf{Développer la solution} : construire un pipeline NL2SQL avec RAG, validation SQL et interface React.
+    \item \textbf{Produire des résultats interprétables} : afficher réponses sous forme de tableaux, graphiques et SQL traçable.
+    \item \textbf{Évaluer la qualité} : mesurer reconnaissance, validation SQL, justesse et latence.
+    \item \textbf{Formuler des recommandations} : proposer les évolutions pour un passage en production.
+\end{itemize}
+\section{Périmètre et limites initiales du projet}
+
+\subsection{Périmètre fonctionnel}
+
+\noindent
+Le périmètre du projet a été défini en accord avec l'encadrant industriel dès le démarrage du stage, afin de cadrer les développements dans les contraintes de temps (durée du stage de 4 mois) et de ressources (infrastructure disponible sur site).
+
+\paragraph{Fonctionnalités couvertes (IN SCOPE) :}
+\begin{itemize}
+    \item Pipeline NL2SQL complet en 7 étapes avec validation cumulatif en 6 stages ;
+    \item Base de connaissance RAG  ;
+    \item Authentification OTP/JWT avec whitelist de 10 utilisateurs ;
+    \item Interface conversationnelle  avec historique persistant et visualisation TABLE/CHART ;
+    \item Welcome Page avec 5 KPIs temps réel et 4 graphiques ;
+    \item Une page dédiée aux administrateurs pour valider les requêtes et évaluer les performances du modèle LLM ;
+    \item Migration quotidienne automatisée depuis \texttt{TASIAST\_CUBE} ;
+    \item Déploiement on-premise via Docker Compose (9 services) ;
+    \item Caching et traçabilité complète viaWeaviate.
+\end{itemize}
+
+\paragraph{Fonctionnalités exclues (OUT OF SCOPE) :}
+\begin{itemize}
+    \item Mémoire conversationnelle multi-tours (chaque question est traitée indépendamment) ;
+    \item Prédiction et forecasting sur les KPIs ;
+    \item Alertes proactives automatiques ;
+    \item Intégration SCADA en temps réel ;
+    \item Couverture complète de tous les KPIs de \texttt{TASIAST\_CUBE} (103 mesures couvertes sur un total plus large) ;
+    \item Fine-tuning du modèle LLM sur corpus minier spécifique ;
+    \item Accès mobile natif (interface web responsive uniquement).
+\end{itemize}
+
+\subsection{Période couverte}
+
+\noindent
+Le projet a été réalisé sur une période de 4 mois (février à juin 2026). Les données opérationnelles utilisées couvrent l'historique disponible dans \texttt{TASIAST\_CUBE}, avec des mises à jour quotidiennes via le pipeline de migration.
+
+\subsection{Contraintes d'accès aux données}
+
+\noindent
+Les données opérationnelles de Kinross-Tasiast sont hautement sensibles (réserves minérales, coûts de production, stratégies d'extraction). L'accès a été strictement encadré :
+\begin{itemize}
+    \item Accès en lecture seule à \texttt{TASIAST\_CUBE} pour l'équipe projet ;
+    \item Aucune donnée ne peut quitter l'infrastructure on-premise du site ;
+    \item Le système final est accessible uniquement pour les  10 utilisateurs autorisés ;
+    \item Toutes les requêtes sont tracées dans la collection (Weaviate).
+\end{itemize}
+
+\subsection{Contraintes techniques et organisationnelles}
+
+\paragraph{Contraintes techniques :}
+\begin{itemize}
+    \item \textbf{Absence de documentation} : aucune documentation n'existait sur les formules de calcul des KPIs. La phase d'ingénierie inverse a été longue (3 à 4 semaines) et toute évolution future de la base de données nécessitera un travail d'analyse similaire ;
+    \item \textbf{Infrastructure mutualisée} : le serveur de déploiement était accessible uniquement par l'encadrant, ce qui a généré des retards supplémentaires par rapport à une situation où toute l'équipe aurait pu déployer simultanément.
+    \item \textbf{Déploiement 100\% on-premise} : impose l'utilisation de modèles LLM locaux.
+\end{itemize}
+
+\paragraph{Contraintes organisationnelles :}
+\begin{itemize}
+    \item Durée limitée du stage (4 mois) n'ayant pas permis de couvrir l'intégralité des KPIs du site ;
+    \item Disponibilité des experts métier (superviseurs mining, maintenance, HSE) pour les entretiens et les tests UAT.
+\end{itemize}
+
+
+\section{Structure du rapport}
+
+\noindent
+Le document est organisé selon cinq chapitres principaux et une conclusion générale:
+
+\begin{itemize}
+\item Le \textbf{Chapitre 1} présente Kinross Gold Corporation, le site minier de Tasiast 
+(localisation, importance stratégique, caractéristiques industrielles), et le cadre du stage 
+au sein du département IT;
+\item Le \textbf{Chapitre 2} pose l'état de l'art et le cadre conceptuel: concepts fondamentaux 
+(NL2SQL, RAG, embeddings), travaux existants, et positionnement du projet;
+
+\item Le \textbf{Chapitre 3} expose la méthodologie et conception: démarche adoptée, données 
+utilisées, préparation des données, architecture globale de la solution, composants clés, flux 
+de traitement, et système de validation SQL;
+
+\item Le \textbf{Chapitre 4} présente la réalisation complète et les résultats: système d'authentification, construction Knowledge Base, sélection du modèle LLM , pipeline, validation et caching,environnement de travail , interfaces réelles , résultats, et évaluation;
+
+\item La \textbf{Conclusion générale} synthétise les apports majeurs, limitations identifiées, 
+et perspectives d'évolution future du projet.
+\end{itemize}
+
